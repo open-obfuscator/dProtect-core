@@ -25,96 +25,90 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
-import proguard.analysis.cpa.defaults.CpaRun;
-import proguard.classfile.MethodSignature;
 import proguard.analysis.cpa.defaults.ProgramLocationDependentReachedSet;
+import proguard.analysis.cpa.defaults.SetAbstractState;
 import proguard.analysis.cpa.interfaces.AbstractState;
-import proguard.analysis.cpa.jvm.cfa.edges.JvmCfaEdge;
-import proguard.analysis.cpa.jvm.cfa.nodes.JvmCfaNode;
 
 /**
- * This interfaces containts helper methods for {@link CpaRun}s
- * producing witness traces.
+ * This interface contains helper methods for producing witness traces.
  *
- * @author Dmitry Ivanov
+ * @param <ContentT> The content of the jvm states for the traced analysis. For example, this can be
+ *     a {@link SetAbstractState} of taints for taint analysis or a {@link
+ *     proguard.analysis.cpa.jvm.domain.value.ValueAbstractState} for value analysis.
  */
-public interface TraceExtractor
-{
+public interface TraceExtractor<ContentT extends AbstractState<ContentT>> {
 
-    /**
-     * Returns a set of linear witness traces.
-     */
-    default Set<List<BamLocationDependentJvmMemoryLocation>> extractLinearTraces()
-    {
-        Set<List<BamLocationDependentJvmMemoryLocation>> result = new HashSet<>();
-        for (BamLocationDependentJvmMemoryLocation<?> l : getEndPoints())
-        {
-            List<BamLocationDependentJvmMemoryLocation> trace = new ArrayList<>();
-            trace.add(l);
-            traceExtractionIteration(result, trace);
-        }
-        return result.stream().map(this::removeDuplicateProgramLocations).collect(Collectors.toSet());
+  /** Returns a set of linear witness traces. */
+  default Set<List<BamLocationDependentJvmMemoryLocation<ContentT>>> extractLinearTraces() {
+    Set<List<BamLocationDependentJvmMemoryLocation<ContentT>>> result = new HashSet<>();
+    for (BamLocationDependentJvmMemoryLocation<ContentT> endpoint : getEndPoints()) {
+      List<BamLocationDependentJvmMemoryLocation<ContentT>> trace = new ArrayList<>();
+      trace.add(endpoint);
+      traceExtractionIteration(result, trace);
+    }
+    return result.stream().map(this::removeDuplicateProgramLocations).collect(Collectors.toSet());
+  }
+
+  /**
+   * Returns endpoints or the extracted traces. Its output should be used for constructing initial
+   * states for memory location CPAs.
+   */
+  Collection<BamLocationDependentJvmMemoryLocation<ContentT>> getEndPoints();
+
+  /** Returns the reached set of a trace extracting memory location CPA. */
+  ProgramLocationDependentReachedSet<JvmMemoryLocationAbstractState<ContentT>>
+      getTraceReconstructionReachedSet();
+
+  default void traceExtractionIteration(
+      Set<List<BamLocationDependentJvmMemoryLocation<ContentT>>> result,
+      List<BamLocationDependentJvmMemoryLocation<ContentT>> currentTrace) {
+    BamLocationDependentJvmMemoryLocation<ContentT> currentNode =
+        currentTrace.get(currentTrace.size() - 1);
+    List<JvmMemoryLocationAbstractState<ContentT>> currentStates = new ArrayList<>();
+    for (JvmMemoryLocationAbstractState<ContentT> state :
+        getTraceReconstructionReachedSet().getReached(currentNode.getProgramLocation())) {
+      if (state.getLocationDependentMemoryLocation().equals(currentNode)) {
+        currentStates.add(state);
+      }
     }
 
-    /**
-     * Returns endpoints or the extracted traces. Its output should be used for constructing initial states for memory location CPAs.
-     */
-    Collection<BamLocationDependentJvmMemoryLocation<?>> getEndPoints();
+    for (JvmMemoryLocationAbstractState<ContentT> currentState : currentStates) {
+      Set<BamLocationDependentJvmMemoryLocation<ContentT>> sourceLocations =
+          currentState.getSourceLocations();
 
-    /**
-     * Returns the reached set of a trace extracting memory location CPA.
-     */
-    ProgramLocationDependentReachedSet<JvmCfaNode, JvmCfaEdge, JvmMemoryLocationAbstractState<?>, MethodSignature> getOutputReachedSet();
-
-    default void traceExtractionIteration(Set<List<BamLocationDependentJvmMemoryLocation>> result,
-                                          List<BamLocationDependentJvmMemoryLocation> currentTrace)
-    {
-        BamLocationDependentJvmMemoryLocation currentNode = currentTrace.get(currentTrace.size() - 1);
-        List<JvmMemoryLocationAbstractState> currentStates = new ArrayList<>();
-        for (AbstractState s : getOutputReachedSet().getReached(currentNode.getProgramLocation()))
-        {
-            if (((JvmMemoryLocationAbstractState) s).getLocationDependentMemoryLocation().equals(currentNode))
-            {
-                currentStates.add((JvmMemoryLocationAbstractState) s);
-            }
+      if (sourceLocations.isEmpty()) {
+        result.add(currentTrace);
+      }
+      for (BamLocationDependentJvmMemoryLocation<ContentT> location : sourceLocations) {
+        if (currentTrace.contains(location)) {
+          continue;
         }
-
-        for (JvmMemoryLocationAbstractState currentState : currentStates)
-        {
-            Set<BamLocationDependentJvmMemoryLocation> sourceLocations = currentState.getSourceLocations();
-
-            if (sourceLocations.size() == 0)
-            {
-                result.add(currentTrace);
-            }
-            for (BamLocationDependentJvmMemoryLocation l : sourceLocations)
-            {
-                if (currentTrace.contains(l))
-                {
-                    continue;
-                }
-                List<BamLocationDependentJvmMemoryLocation> trace = new ArrayList<>(currentTrace);
-                trace.add(l);
-                traceExtractionIteration(result, trace);
-            }
-        }
+        List<BamLocationDependentJvmMemoryLocation<ContentT>> trace = new ArrayList<>(currentTrace);
+        trace.add(location);
+        traceExtractionIteration(result, trace);
+      }
     }
+  }
 
-    default List<BamLocationDependentJvmMemoryLocation> removeDuplicateProgramLocations(List<BamLocationDependentJvmMemoryLocation> trace)
-    {
-        List<BamLocationDependentJvmMemoryLocation> result = new ArrayList<>();
-        result.add(trace.get(0));
-        for (int i = 1; i < trace.size(); i++)
-        {
-            // remove irrelevant nodes
-            if (trace.get(i).getProgramLocation().getOffset() >= 0 // remove method exits
-                && (result.get(result.size() - 1).getProgramLocation().getOffset() != trace.get(i).getProgramLocation().getOffset() // remove nodes related to the same program point (signature:offset)
-                    || !Objects.equals(result.get(result.size() - 1).getProgramLocation().getSignature(),                           // repeatedly
-                                       trace.get(i).getProgramLocation().getSignature())))
-            {
-                result.add(trace.get(i));
-            }
-        }
-        return result;
+  default List<BamLocationDependentJvmMemoryLocation<ContentT>> removeDuplicateProgramLocations(
+      List<BamLocationDependentJvmMemoryLocation<ContentT>> trace) {
+    List<BamLocationDependentJvmMemoryLocation<ContentT>> result = new ArrayList<>();
+    result.add(trace.get(0));
+    for (int i = 1; i < trace.size(); i++) {
+      // remove irrelevant nodes
+      if (trace.get(i).getProgramLocation().getOffset() >= 0 // remove method exits
+          && (result.get(result.size() - 1).getProgramLocation().getOffset()
+                  != trace
+                      .get(i)
+                      .getProgramLocation()
+                      .getOffset() // remove nodes related to the same program point
+              // (signature:offset)
+              || !Objects.equals(
+                  result.get(result.size() - 1).getProgramLocation().getSignature(), // repeatedly
+                  trace.get(i).getProgramLocation().getSignature()))) {
+        result.add(trace.get(i));
+      }
     }
+    return result;
+  }
 }

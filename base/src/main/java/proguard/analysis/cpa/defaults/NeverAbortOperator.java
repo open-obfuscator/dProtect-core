@@ -21,25 +21,17 @@ package proguard.analysis.cpa.defaults;
 import proguard.analysis.cpa.interfaces.AbortOperator;
 import proguard.analysis.cpa.interfaces.AbstractState;
 
-/**
- * This {@link AbortOperator} never terminates the analysis prematurely.
- *
- * @author Dmitry Ivanov
- */
-public final class NeverAbortOperator implements AbortOperator
-{
+/** This {@link AbortOperator} never terminates the analysis prematurely. */
+public final class NeverAbortOperator implements AbortOperator {
 
-    public static final NeverAbortOperator INSTANCE = new NeverAbortOperator();
+  public static final NeverAbortOperator INSTANCE = new NeverAbortOperator();
 
-    private NeverAbortOperator()
-    {
-    }
+  private NeverAbortOperator() {}
 
-    // implementations for AbortOperator
+  // implementations for AbortOperator
 
-    @Override
-    public boolean abort(AbstractState abstractState)
-    {
-        return false;
-    }
+  @Override
+  public boolean abort(AbstractState<?> abstractState) {
+    return false;
+  }
 }

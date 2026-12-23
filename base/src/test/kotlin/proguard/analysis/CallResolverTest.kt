@@ -20,6 +20,7 @@ package proguard.analysis
 
 import io.kotest.core.spec.style.FreeSpec
 import io.kotest.core.test.TestCaseOrder
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.maps.shouldHaveKey
 import io.kotest.matchers.shouldBe
@@ -41,80 +42,80 @@ class CallResolverTest : FreeSpec({
         MethodSignature(
             "Super",
             "test",
-            "()V"
+            "()V",
         )
     val SUPER_STATIC_TEST = MethodSignature(
         "Super",
         "staticTest",
-        "()V"
+        "()V",
     )
     val A_TEST =
         MethodSignature("A", "test", "()V")
     val A_STATIC_TEST = MethodSignature(
         "A",
         "staticTest",
-        "()V"
+        "()V",
     )
     val B_TEST =
         MethodSignature("B", "test", "()V")
     val B_STATIC_TEST = MethodSignature(
         "B",
         "staticTest",
-        "()V"
+        "()V",
     )
     val NOT_OVERRIDDEN_TEST =
         MethodSignature(
             "NotOverridden",
             "test",
-            "()V"
+            "()V",
         )
     val SUPERINTERFACE_DEFAULT_TEST =
         MethodSignature(
             "SuperInterface",
             "defaultTest",
-            "()V"
+            "()V",
         )
     val SUPERINTERFACE_ABSTRACT_TEST =
         MethodSignature(
             "SuperInterface",
             "abstractTest",
-            "()V"
+            "()V",
         )
     val SUBINTERFACE_DEFAULT_TEST =
         MethodSignature(
             "SubInterface",
             "defaultTest",
-            "()V"
+            "()V",
         )
     val NORMAL_IMPL_DEFAULT_TEST =
         MethodSignature(
             "NormalImplementor",
             "defaultTest",
-            "()V"
+            "()V",
         )
     val NORMAL_IMPL_ABSTRACT_TEST =
         MethodSignature(
             "NormalImplementor",
             "abstractTest",
-            "()V"
+            "()V",
         )
     val SUPER_IMPL_DEFAULT_TEST =
         MethodSignature(
             "SuperImplementor",
             "defaultTest",
-            "()V"
+            "()V",
         )
     val SUB_IMPL_DEFAULT_TEST =
         MethodSignature(
             "SubImplementor",
             "defaultTest",
-            "()V"
+            "()V",
         )
     val PRINTLN =
         MethodSignature(
             "java/io/PrintStream",
             "println",
-            "()V"
+            "()V",
         )
     val LAMBDA_FACTORY = MethodSignature(null, null, "()Ljava/util/function/Predicate;")
     val topLevel = Paths.get("src", "test", "resources", "callResolver", "hierarchy")
@@ -179,9 +180,9 @@ class CallResolverTest : FreeSpec({
 
         // Check that argument count doesn't change after values have been cleared
         val call = matches[0]
-        call.argumentCount shouldBe expected.descriptor.argumentTypes.size
+        call.argumentCount shouldBe expected.descriptor?.argumentTypes?.size
         call.clearValues()
-        call.argumentCount shouldBe expected.descriptor.argumentTypes.size
+        call.argumentCount shouldBe expected.descriptor?.argumentTypes?.size
 
         return matches[0]
     }
@@ -196,11 +197,10 @@ class CallResolverTest : FreeSpec({
         val caller = MethodSignature(
             "Main",
             "ambiguous",
-            "()V"
+            "()V",
         )
         caller shouldCall A_TEST andThrow MAYBE controlFlowDependent false typeDependent true
         caller shouldCall B_TEST andThrow MAYBE controlFlowDependent false typeDependent true
-        caller shouldCall SUPER_TEST andThrow ALWAYS controlFlowDependent false typeDependent true
 
         caller shouldCall SUPER_STATIC_TEST andThrow NEVER controlFlowDependent false typeDependent false
         caller shouldNotCall A_STATIC_TEST
@@ -212,19 +212,19 @@ class CallResolverTest : FreeSpec({
             MethodSignature(
                 "Main",
                 "a",
-                "()V"
+                "()V",
             )
         val b =
             MethodSignature(
                 "Main",
                 "b",
-                "()V"
+                "()V",
             )
         val s =
             MethodSignature(
                 "Main",
                 "s",
-                "()V"
+                "()V",
             )
 
         a shouldCall A_TEST andThrow NEVER controlFlowDependent false typeDependent false
@@ -240,7 +240,7 @@ class CallResolverTest : FreeSpec({
         val caller = MethodSignature(
             "Main",
             "notOverridden",
-            "()V"
+            "()V",
         )
         caller shouldCall SUPER_TEST andThrow NEVER controlFlowDependent false typeDependent false
         caller shouldNotCall NOT_OVERRIDDEN_TEST
@@ -250,7 +250,7 @@ class CallResolverTest : FreeSpec({
         val caller = MethodSignature(
             "Main",
             "external",
-            "()V"
+            "()V",
         )
         caller shouldCall PRINTLN andThrow MAYBE controlFlowDependent false typeDependent true
     }
@@ -259,7 +259,7 @@ class CallResolverTest : FreeSpec({
         val caller = MethodSignature(
             "Main",
             "alwaysNull",
-            "()V"
+            "()V",
         )
         caller shouldCall SUPER_TEST andThrow ALWAYS controlFlowDependent false typeDependent false
     }
@@ -268,20 +268,20 @@ class CallResolverTest : FreeSpec({
         var caller = MethodSignature(
             "SuperCall",
             "test",
-            "()V"
+            "()V",
         )
         caller shouldCall SUPER_TEST andThrow NEVER controlFlowDependent false typeDependent false
 
         caller = MethodSignature(
             "SubNotOverridden",
             "test",
-            "()V"
+            "()V",
         )
         caller shouldCall SUPER_TEST andThrow NEVER controlFlowDependent false typeDependent false
         caller shouldNotCall MethodSignature(
             "NotOverridden",
             "test",
-            "()V"
+            "()V",
         )
     }
 
@@ -313,7 +313,7 @@ class CallResolverTest : FreeSpec({
         val caller = MethodSignature(
             "Main",
             "invokeInterface",
-            "()V"
+            "()V",
         )
         caller shouldCall SUPERINTERFACE_DEFAULT_TEST andThrow NEVER controlFlowDependent false typeDependent false
         caller shouldNotCall NORMAL_IMPL_DEFAULT_TEST
@@ -326,7 +326,7 @@ class CallResolverTest : FreeSpec({
         var caller = MethodSignature(
             "Main",
             "mostSpecificDefaultSub",
-            "()V"
+            "()V",
         )
         caller shouldCall SUBINTERFACE_DEFAULT_TEST andThrow NEVER controlFlowDependent false typeDependent false
         caller shouldNotCall SUPERINTERFACE_DEFAULT_TEST
@@ -335,7 +335,7 @@ class CallResolverTest : FreeSpec({
         caller = MethodSignature(
             "Main",
             "mostSpecificDefaultSuper",
-            "()V"
+            "()V",
         )
         caller shouldCall SUBINTERFACE_DEFAULT_TEST controlFlowDependent false typeDependent false
         caller shouldNotCall SUPERINTERFACE_DEFAULT_TEST
@@ -346,22 +346,22 @@ class CallResolverTest : FreeSpec({
         val caller = MethodSignature(
             "Main",
             "makeNoise",
-            "(LVehicle;)V"
+            "(LVehicle;)V",
         )
         val VEHICLE_HONK = MethodSignature(
             "Vehicle",
             "honk",
-            "()V"
+            "()V",
         )
         val BIKE_HONK = MethodSignature(
             "Bike",
             "honk",
-            "()V"
+            "()V",
         )
         val CAR_HONK = MethodSignature(
             "Car",
             "honk",
-            "()V"
+            "()V",
         )
         caller shouldCall VEHICLE_HONK andThrow MAYBE
         caller shouldCall BIKE_HONK andThrow MAYBE
@@ -372,7 +372,7 @@ class CallResolverTest : FreeSpec({
         val caller = MethodSignature(
             "Main",
             "makeString",
-            "(Ljava/lang/Object;)V"
+            "(Ljava/lang/Object;)V",
         )
         callGraph.outgoing shouldHaveKey caller
         val matches = callGraph.outgoing[caller]!!.filter { it.caller.signature == caller }
@@ -380,7 +380,7 @@ class CallResolverTest : FreeSpec({
         matches[0].target shouldBe MethodSignature(
             "java/lang/Object",
             "toString",
-            "()Ljava/lang/String;"
+            "()Ljava/lang/String;",
         )
     }
 
@@ -403,5 +403,105 @@ class CallResolverTest : FreeSpec({
         classPools.programClassPool.classesAccept(resolver)
         callGraph.incoming.isEmpty() shouldBe true
         callGraph.outgoing.isEmpty() shouldBe true
+    }
+
+    "DOT graph representation" {
+        val callGraph = CallGraph()
+        val resolver =
+            CallResolver.Builder(classPools.programClassPool, classPools.libraryClassPool, callGraph).build()
+        classPools.programClassPool.classesAccept(resolver)
+        callGraph.incoming.isEmpty() shouldBe false
+        callGraph.outgoing.isEmpty() shouldBe false
+        val actualGraph = callGraph.toDot()
+        val expectedGraph = """
+        digraph g {
+        	rankdir=TB;
+        	"LA;<init>()V" [label="LA;<init>()V"];
+        	"LA;<init>()V" -> "LSuper;<init>()V";
+        	"LB;<init>()V" [label="LB;<init>()V"];
+        	"LB;<init>()V" -> "LSuper;<init>()V";
+        	"LBike;<init>()V" [label="LBike;<init>()V"];
+        	"LBike;<init>()V" -> "LVehicle;<init>()V";
+        	"LBike;honk()V" [label="LBike;honk()V"];
+        	"LBike;honk()V" -> "Ljava/io/PrintStream;println(Ljava/lang/String;)V";
+        	"LCar;<init>()V" [label="LCar;<init>()V"];
+        	"LCar;<init>()V" -> "LVehicle;<init>()V";
+        	"LCar;honk()V" [label="LCar;honk()V"];
+        	"LCar;honk()V" -> "Ljava/io/PrintStream;println(Ljava/lang/String;)V";
+        	"LMain;<init>()V" [label="LMain;<init>()V"];
+        	"LMain;<init>()V" -> "Ljava/lang/Object;<init>()V";
+        	"LMain;ambiguous()V" [label="LMain;ambiguous()V"];
+        	"LMain;ambiguous()V" -> "Ljava/lang/String;hashCode()I";
+        	"LMain;ambiguous()V" -> "Ljava/lang/String;equals(Ljava/lang/Object;)Z";
+        	"LMain;ambiguous()V" -> "Ljava/lang/String;equals(Ljava/lang/Object;)Z";
+        	"LMain;ambiguous()V" -> "LA;<init>()V";
+        	"LMain;ambiguous()V" -> "LB;<init>()V";
+        	"LMain;ambiguous()V" -> "LA;test()V";
+        	"LMain;ambiguous()V" -> "LB;test()V";
+        	"LMain;ambiguous()V" -> "LSuper;staticTest()V";
+        	"LMain;a()V" [label="LMain;a()V"];
+        	"LMain;a()V" -> "LA;<init>()V";
+        	"LMain;a()V" -> "LA;test()V";
+        	"LMain;b()V" [label="LMain;b()V"];
+        	"LMain;b()V" -> "LB;<init>()V";
+        	"LMain;b()V" -> "LB;test()V";
+        	"LMain;s()V" [label="LMain;s()V"];
+        	"LMain;s()V" -> "LSuper;<init>()V";
+        	"LMain;s()V" -> "LSuper;test()V";
+        	"LMain;notOverridden()V" [label="LMain;notOverridden()V"];
+        	"LMain;notOverridden()V" -> "LNotOverridden;<init>()V";
+        	"LMain;notOverridden()V" -> "LSuper;test()V";
+        	"LMain;external()V" [label="LMain;external()V"];
+        	"LMain;external()V" -> "Ljava/io/PrintStream;println()V";
+        	"LMain;alwaysNull()V" [label="LMain;alwaysNull()V"];
+        	"LMain;alwaysNull()V" -> "LSuper;test()V";
+        	"LMain;dynamic()V" [label="LMain;dynamic()V"];
+        	"LMain;dynamic()V" -> "Ljava/util/Arrays;asList([Ljava/lang/Object;)Ljava/util/List;";
+        	"LMain;dynamic()V" -> "Ljava/util/Collection;stream()Ljava/util/stream/Stream;";
+        	"LMain;dynamic()V" -> "Ljava/util/stream/Stream;filter(Ljava/util/function/Predicate;)Ljava/util/stream/Stream;";
+        	"LMain;dynamic()V" -> "Ljava/util/stream/Stream;count()J";
+        	"LMain;invokeInterface()V" [label="LMain;invokeInterface()V"];
+        	"LMain;invokeInterface()V" -> "LNormalImplementor;<init>()V";
+        	"LMain;invokeInterface()V" -> "LSuperInterface;defaultTest()V";
+        	"LMain;invokeInterface()V" -> "LNormalImplementor;abstractTest()V";
+        	"LMain;mostSpecificDefaultSub()V" [label="LMain;mostSpecificDefaultSub()V"];
+        	"LMain;mostSpecificDefaultSub()V" -> "LSubImplementor;<init>()V";
+        	"LMain;mostSpecificDefaultSub()V" -> "LSubInterface;defaultTest()V";
+        	"LMain;mostSpecificDefaultSuper()V" [label="LMain;mostSpecificDefaultSuper()V"];
+        	"LMain;mostSpecificDefaultSuper()V" -> "LSuperImplementor;<init>()V";
+        	"LMain;mostSpecificDefaultSuper()V" -> "LSubInterface;defaultTest()V";
+        	"LMain;makeNoise(LVehicle;)V" [label="LMain;makeNoise(LVehicle;)V"];
+        	"LMain;makeNoise(LVehicle;)V" -> "LVehicle;honk()V";
+        	"LMain;makeString(Ljava/lang/Object;)V" [label="LMain;makeString(Ljava/lang/Object;)V"];
+        	"LMain;makeString(Ljava/lang/Object;)V" -> "Ljava/lang/Object;toString()Ljava/lang/String;";
+        	"LMain;lambda${'$'}dynamic$0(Ljava/lang/String;)Z" [label="LMain;lambda${'$'}dynamic$0(Ljava/lang/String;)Z"];
+        	"LMain;lambda${'$'}dynamic$0(Ljava/lang/String;)Z" -> "Ljava/lang/String;length()I";
+        	"LNormalImplementor;<init>()V" [label="LNormalImplementor;<init>()V"];
+        	"LNormalImplementor;<init>()V" -> "Ljava/lang/Object;<init>()V";
+        	"LNotOverridden;<init>()V" [label="LNotOverridden;<init>()V"];
+        	"LNotOverridden;<init>()V" -> "LSuper;<init>()V";
+        	"LSubImplementor;<init>()V" [label="LSubImplementor;<init>()V"];
+        	"LSubImplementor;<init>()V" -> "Ljava/lang/Object;<init>()V";
+        	"LSubNotOverridden;<init>()V" [label="LSubNotOverridden;<init>()V"];
+        	"LSubNotOverridden;<init>()V" -> "LNotOverridden;<init>()V";
+        	"LSubNotOverridden;test()V" [label="LSubNotOverridden;test()V"];
+        	"LSubNotOverridden;test()V" -> "LSuper;test()V";
+        	"LSuper;<init>()V" [label="LSuper;<init>()V"];
+        	"LSuper;<init>()V" -> "Ljava/lang/Object;<init>()V";
+        	"LSuperCall;<init>()V" [label="LSuperCall;<init>()V"];
+        	"LSuperCall;<init>()V" -> "LSuper;<init>()V";
+        	"LSuperCall;test()V" [label="LSuperCall;test()V"];
+        	"LSuperCall;test()V" -> "LSuper;test()V";
+        	"LSuperImplementor;<init>()V" [label="LSuperImplementor;<init>()V"];
+        	"LSuperImplementor;<init>()V" -> "LSubImplementor;<init>()V";
+        	"LVehicle;<init>()V" [label="LVehicle;<init>()V"];
+        	"LVehicle;<init>()V" -> "Ljava/lang/Object;<init>()V";
+        	"LVehicle;honk()V" [label="LVehicle;honk()V"];
+        	"LVehicle;honk()V" -> "Ljava/io/PrintStream;println(Ljava/lang/String;)V";
+        }
+        
+        """.trimIndent()
+        // Calls added by CallResolver are not always in the same order.
+        actualGraph.lines() shouldContainExactlyInAnyOrder expectedGraph.lines()
     }
 })

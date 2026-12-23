@@ -18,27 +18,10 @@
 
 package proguard.analysis.cpa.jvm.state.heap;
 
-/**
- * An enumeration of supported heap models.
- *
- * @author Dmitry Ivanov
- */
-public enum HeapModel
-{
-    /**
-     * a singleton heap model
-      */
-    FORGETFUL,
-    /**
-     * a heap model representing objects as reference graphs
-      */
-    TREE,
-    /**
-     * A shallow heap models objects as atomic abstract states.
-     */
-    SHALLOW,
-    /**
-     * a taint tree heap model allowing to taint whole objects
-      */
-    TAINT_TREE
+/** An enumeration of supported heap models. */
+public enum HeapModel {
+  /** a singleton heap model */
+  FORGETFUL,
+  /** A shallow heap models objects as atomic abstract states. */
+  SHALLOW
 }

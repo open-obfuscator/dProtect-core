@@ -18,113 +18,99 @@
 
 package proguard.analysis.cpa.defaults;
 
+import static proguard.exception.ErrorId.ANALYSIS_STACK_STATE_OPERAND_STACK_INDEX_OUT_OF_BOUNDS;
+
 import java.util.Stack;
+import proguard.analysis.cpa.interfaces.AbstractState;
+import proguard.exception.ProguardCoreException;
 
 /**
- * This {@link StackAbstractState} represents a stack of {@link LatticeAbstractState}s with the semilattice operators lifted to the stack.
- *
- * @author Dmitry Ivanov
+ * This {@link StackAbstractState} represents a stack of {@link AbstractState}s with the semilattice
+ * operators lifted to the stack.
  */
-public class StackAbstractState<AbstractSpaceT extends LatticeAbstractState<AbstractSpaceT>>
-    extends Stack<AbstractSpaceT>
-    implements LatticeAbstractState<StackAbstractState<AbstractSpaceT>>
-{
+public class StackAbstractState<AbstractSpaceT extends AbstractState<AbstractSpaceT>>
+    extends Stack<AbstractSpaceT> implements AbstractState<StackAbstractState<AbstractSpaceT>> {
 
-    // implementations for LatticeAbstractState
+  // implementations for AbstractState
 
-    @Override
-    public StackAbstractState<AbstractSpaceT> join(StackAbstractState<AbstractSpaceT> abstractState)
-    {
-        if (this == abstractState)
-        {
-            return this;
-        }
-        StackAbstractState<AbstractSpaceT> joinResult = new StackAbstractState<>();
-        StackAbstractState<AbstractSpaceT> shorterState;
-        StackAbstractState<AbstractSpaceT> longerState;
-        if (size() > abstractState.size())
-        {
-            shorterState = abstractState;
-            longerState = this;
-        }
-        else
-        {
-            shorterState = this;
-            longerState = abstractState;
-        }
-        joinResult.addAll(longerState);
-        for (int shortIndex = 0; shortIndex < shorterState.size(); ++shortIndex)
-        {
-            int longIndex = shortIndex + longerState.size() - shorterState.size();
-            joinResult.set(longIndex,
-                           shorterState.get(shortIndex).join(longerState.get(longIndex)));
-        }
-        if (longerState.equals(joinResult))
-        {
-            return longerState;
-        }
-        return joinResult;
+  @Override
+  public StackAbstractState<AbstractSpaceT> join(StackAbstractState<AbstractSpaceT> abstractState) {
+    if (this == abstractState) {
+      return this;
     }
-
-    @Override
-    public boolean isLessOrEqual(StackAbstractState<AbstractSpaceT> abstractState)
-    {
-        int sizeDifference = abstractState.size() - size();
-        if (sizeDifference < 0)
-        {
-            return false;
-        }
-        for (int i = 0; i < size(); i++)
-        {
-            if (!get(i).isLessOrEqual(abstractState.get(i + sizeDifference)))
-            {
-                return false;
-            }
-        }
-        return true;
+    StackAbstractState<AbstractSpaceT> joinResult = new StackAbstractState<>();
+    StackAbstractState<AbstractSpaceT> shorterState;
+    StackAbstractState<AbstractSpaceT> longerState;
+    if (size() > abstractState.size()) {
+      shorterState = abstractState;
+      longerState = this;
+    } else {
+      shorterState = this;
+      longerState = abstractState;
     }
-
-    @Override
-    public StackAbstractState<AbstractSpaceT> copy()
-    {
-        StackAbstractState<AbstractSpaceT> copy = new StackAbstractState<>();
-        copy.addAll(this);
-        return copy;
+    joinResult.addAll(longerState);
+    for (int shortIndex = 0; shortIndex < shorterState.size(); ++shortIndex) {
+      int longIndex = shortIndex + longerState.size() - shorterState.size();
+      joinResult.set(longIndex, shorterState.get(shortIndex).join(longerState.get(longIndex)));
     }
-
-    /**
-     * Removes the top of the stack and returns it.
-     * If the stack is empty, it returns the {@code defaultState}.
-     */
-    public AbstractSpaceT popOrDefault(AbstractSpaceT defaultState)
-    {
-        return isEmpty() ? defaultState : pop();
+    if (longerState.equals(joinResult)) {
+      return longerState;
     }
+    return joinResult;
+  }
 
-    /**
-     * Returns the {@code index}th element from the top of the stack.
-     * If the stack does not have enough elements, it throws an exception.
-     */
-    public AbstractSpaceT peek(int index)
-    {
-        int elementIndex = size() - 1 - index;
-        if (elementIndex < 0)
-        {
-            throw new IllegalArgumentException("Operand stack index is out of bound (" + index + ")");
-        }
-        else
-        {
-            return get(elementIndex);
-        }
+  @Override
+  public boolean isLessOrEqual(StackAbstractState<AbstractSpaceT> abstractState) {
+    int sizeDifference = abstractState.size() - size();
+    if (sizeDifference < 0) {
+      return false;
     }
+    for (int i = 0; i < size(); i++) {
+      if (!get(i).isLessOrEqual(abstractState.get(i + sizeDifference))) {
+        return false;
+      }
+    }
+    return true;
+  }
 
-    /**
-     * Returns the {@code index}th element from the top of the stack.
-     * If the stack does not have enough elements, it returns the {@code defaultState}.
-     */
-    public AbstractSpaceT peekOrDefault(int index, AbstractSpaceT defaultState)
-    {
-        int elementIndex = size() - 1 - index;
-        return elementIndex < 0 ? defaultState : get(elementIndex);
+  @Override
+  public StackAbstractState<AbstractSpaceT> copy() {
+    StackAbstractState<AbstractSpaceT> copy = new StackAbstractState<>();
+    copy.addAll(this);
+    return copy;
+  }
+
+  /**
+   * Removes the top of the stack and returns it. If the stack is empty, it returns the {@code
+   * defaultState}.
+   */
+  public AbstractSpaceT popOrDefault(AbstractSpaceT defaultState) {
+    return isEmpty() ? defaultState : pop();
+  }
+
+  /**
+   * Returns the {@code index}th element from the top of the stack. If the stack does not have
+   * enough elements, it throws an exception.
+   */
+  public AbstractSpaceT peek(int index) {
+    int elementIndex = size() - 1 - index;
+    if (elementIndex < 0) {
+      throw new ProguardCoreException.Builder(
+              "Operand stack index is out of bounds (%d)",
+              ANALYSIS_STACK_STATE_OPERAND_STACK_INDEX_OUT_OF_BOUNDS)
+          .errorParameters(index)
+          .build();
+    } else {
+      return get(elementIndex);
     }
+  }
+
+  /**
+   * Returns the {@code index}th element from the top of the stack. If the stack does not have
+   * enough elements, it returns the {@code defaultState}.
+   */
+  public AbstractSpaceT peekOrDefault(int index, AbstractSpaceT defaultState) {
+    int elementIndex = size() - 1 - index;
+    return elementIndex < 0 ? defaultState : get(elementIndex);
+  }
 }

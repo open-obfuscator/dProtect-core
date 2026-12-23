@@ -19,63 +19,179 @@ package proguard.classfile.kotlin.visitor;
 
 import proguard.classfile.Clazz;
 import proguard.classfile.kotlin.*;
+import proguard.classfile.kotlin.flags.KotlinPropertyAccessorMetadata;
 
 public class AllKotlinAnnotationVisitor
-implements   KotlinMetadataVisitor,
-             KotlinTypeAliasVisitor,
-             KotlinTypeParameterVisitor,
-             KotlinTypeVisitor
-{
-    private final KotlinAnnotationVisitor delegate;
+    implements KotlinMetadataVisitor,
+        KotlinClassVisitor,
+        KotlinConstructorVisitor,
+        KotlinEnumEntryVisitor,
+        KotlinFunctionVisitor,
+        KotlinTypeAliasVisitor,
+        KotlinTypeParameterVisitor,
+        KotlinTypeVisitor,
+        KotlinPropertyVisitor,
+        KotlinPropertyAccessorVisitor,
+        KotlinValueParameterVisitor {
+  private final KotlinAnnotationVisitor delegate;
 
-    public AllKotlinAnnotationVisitor(KotlinAnnotationVisitor delegate)
-    {
-        this.delegate = delegate;
-    }
+  public AllKotlinAnnotationVisitor(KotlinAnnotationVisitor delegate) {
+    this.delegate = delegate;
+  }
 
+  // Implementations for KotlinMetadataVisitor.
 
-    // Implementations for KotlinMetadataVisitor.
+  @Override
+  public void visitAnyKotlinMetadata(Clazz clazz, KotlinMetadata kotlinMetadata) {
+    kotlinMetadata.accept(clazz, new AllTypeVisitor(this));
+    kotlinMetadata.accept(clazz, new AllTypeParameterVisitor(this));
+  }
 
-    @Override
-    public void visitAnyKotlinMetadata(Clazz clazz, KotlinMetadata kotlinMetadata)
-    {
-        kotlinMetadata.accept(clazz, new AllTypeVisitor(         this));
-        kotlinMetadata.accept(clazz, new AllTypeParameterVisitor(this));
-    }
+  // Implementations for KotlinClassVisitor.
 
-    @Override
-    public void visitKotlinDeclarationContainerMetadata(Clazz clazz, KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata)
-    {
-        kotlinDeclarationContainerMetadata.typeAliasesAccept(clazz, this);
+  @Override
+  public void visitKotlinClassMetadata(
+      Clazz clazz, KotlinClassKindMetadata kotlinClassKindMetadata) {
+    kotlinClassKindMetadata.annotationsAccept(clazz, delegate);
+    kotlinClassKindMetadata.constructorsAccept(clazz, this);
+    kotlinClassKindMetadata.enumEntriesAccept(clazz, this);
+  }
 
-        visitAnyKotlinMetadata(clazz, kotlinDeclarationContainerMetadata);
-    }
+  @Override
+  public void visitKotlinDeclarationContainerMetadata(
+      Clazz clazz, KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata) {
+    kotlinDeclarationContainerMetadata.functionsAccept(clazz, this);
+    kotlinDeclarationContainerMetadata.propertiesAccept(clazz, this);
+    kotlinDeclarationContainerMetadata.typeAliasesAccept(clazz, this);
+    visitAnyKotlinMetadata(clazz, kotlinDeclarationContainerMetadata);
+  }
 
+  // Implementations for KotlinTypeVisitor.
 
-    // Implementations for KotlinTypeVisitor.
+  @Override
+  public void visitAnyType(Clazz clazz, KotlinTypeMetadata kotlinTypeMetadata) {
+    kotlinTypeMetadata.annotationsAccept(clazz, delegate);
+  }
 
-    @Override
-    public void visitAnyType(Clazz clazz, KotlinTypeMetadata kotlinTypeMetadata)
-    {
-        kotlinTypeMetadata.annotationsAccept(clazz, delegate);
-    }
+  // Implementations for KotlinTypeAliasVisitor.
 
-    // Implementations for KotlinTypeAliasVisitor.
+  @Override
+  public void visitTypeAlias(
+      Clazz clazz,
+      KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
+      KotlinTypeAliasMetadata kotlinTypeAliasMetadata) {
+    kotlinTypeAliasMetadata.annotationsAccept(clazz, delegate);
+  }
 
-    @Override
-    public void visitTypeAlias(Clazz                              clazz,
-                               KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
-                               KotlinTypeAliasMetadata            kotlinTypeAliasMetadata)
-    {
-        kotlinTypeAliasMetadata.annotationsAccept(clazz, delegate);
-    }
+  // Implementations for KotlinTypeParameterVisitor.
 
+  @Override
+  public void visitAnyTypeParameter(
+      Clazz clazz, KotlinTypeParameterMetadata kotlinTypeParameterMetadata) {
+    kotlinTypeParameterMetadata.annotationsAccept(clazz, delegate);
+  }
 
-    // Implementations for KotlinTypeParameterVisitor.
+  // Implementations for KotlinConstructorVisitor.
 
-    @Override
-    public void visitAnyTypeParameter(Clazz clazz, KotlinTypeParameterMetadata kotlinTypeParameterMetadata)
-    {
-        kotlinTypeParameterMetadata.annotationsAccept(clazz, delegate);
-    }
+  @Override
+  public void visitConstructor(
+      Clazz clazz,
+      KotlinClassKindMetadata kotlinClassKindMetadata,
+      KotlinConstructorMetadata kotlinConstructorMetadata) {
+    kotlinConstructorMetadata.annotationsAccept(clazz, delegate);
+    kotlinConstructorMetadata.valueParametersAccept(clazz, kotlinClassKindMetadata, this);
+  }
+
+  @Override
+  public void visitAnyFunction(
+      Clazz clazz, KotlinMetadata kotlinMetadata, KotlinFunctionMetadata kotlinFunctionMetadata) {
+    kotlinFunctionMetadata.annotationsAccept(clazz, delegate);
+    kotlinFunctionMetadata.valueParametersAccept(clazz, kotlinMetadata, this);
+  }
+
+  @Override
+  public void visitAnyProperty(
+      Clazz clazz,
+      KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
+      KotlinPropertyMetadata kotlinPropertyMetadata) {
+    kotlinPropertyMetadata.annotationsAccept(clazz, delegate);
+    kotlinPropertyMetadata.propertyAccessorsAccept(clazz, kotlinDeclarationContainerMetadata, this);
+    kotlinPropertyMetadata.setterParameterAccept(clazz, kotlinDeclarationContainerMetadata, this);
+  }
+
+  @Override
+  public void visitAnyValueParameter(
+      Clazz clazz, KotlinValueParameterMetadata kotlinValueParameterMetadata) {
+    kotlinValueParameterMetadata.annotationsAccept(clazz, delegate);
+  }
+
+  @Override
+  public void visitConstructorValParameter(
+      Clazz clazz,
+      KotlinClassKindMetadata kotlinClassKindMetadata,
+      KotlinConstructorMetadata kotlinConstructorMetadata,
+      KotlinValueParameterMetadata kotlinValueParameterMetadata) {
+    kotlinValueParameterMetadata.typeAccept(
+        clazz, kotlinClassKindMetadata, kotlinConstructorMetadata, this);
+    visitAnyValueParameter(clazz, kotlinValueParameterMetadata);
+  }
+
+  @Override
+  public void visitFunctionValParameter(
+      Clazz clazz,
+      KotlinMetadata kotlinMetadata,
+      KotlinFunctionMetadata kotlinFunctionMetadata,
+      KotlinValueParameterMetadata kotlinValueParameterMetadata) {
+    kotlinValueParameterMetadata.typeAccept(clazz, kotlinMetadata, kotlinFunctionMetadata, this);
+    visitAnyValueParameter(clazz, kotlinValueParameterMetadata);
+  }
+
+  @Override
+  public void visitFunctionContextParameter(
+      Clazz clazz,
+      KotlinMetadata kotlinMetadata,
+      KotlinFunctionMetadata kotlinFunctionMetadata,
+      KotlinValueParameterMetadata kotlinValueParameterMetadata) {
+    kotlinValueParameterMetadata.typeAccept(clazz, kotlinMetadata, kotlinFunctionMetadata, this);
+    visitAnyValueParameter(clazz, kotlinValueParameterMetadata);
+  }
+
+  @Override
+  public void visitPropertyValParameter(
+      Clazz clazz,
+      KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
+      KotlinPropertyMetadata kotlinPropertyMetadata,
+      KotlinValueParameterMetadata kotlinValueParameterMetadata) {
+    kotlinValueParameterMetadata.typeAccept(
+        clazz, kotlinDeclarationContainerMetadata, kotlinPropertyMetadata, this);
+    visitAnyValueParameter(clazz, kotlinValueParameterMetadata);
+  }
+
+  @Override
+  public void visitPropertyContextParameter(
+      Clazz clazz,
+      KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
+      KotlinPropertyMetadata kotlinPropertyMetadata,
+      KotlinValueParameterMetadata kotlinValueParameterMetadata) {
+    kotlinValueParameterMetadata.typeAccept(
+        clazz, kotlinDeclarationContainerMetadata, kotlinPropertyMetadata, this);
+    visitAnyValueParameter(clazz, kotlinValueParameterMetadata);
+  }
+
+  @Override
+  public void visitAnyEnumEntry(
+      Clazz clazz,
+      KotlinClassKindMetadata kotlinClassKindMetadata,
+      KotlinEnumEntryMetadata kotlinEnumEntryMetadata) {
+    kotlinEnumEntryMetadata.annotationsAccept(clazz, delegate);
+  }
+
+  @Override
+  public void visitAnyPropertyAccessor(
+      Clazz clazz,
+      KotlinMetadata kotlinMetadata,
+      KotlinPropertyMetadata kotlinPropertyMetadata,
+      KotlinPropertyAccessorMetadata kotlinPropertyAccessorMetadata) {
+    kotlinPropertyAccessorMetadata.annotationsAccept(clazz, delegate);
+  }
 }

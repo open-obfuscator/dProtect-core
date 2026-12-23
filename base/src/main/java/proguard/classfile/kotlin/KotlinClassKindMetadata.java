@@ -17,10 +17,15 @@
  */
 package proguard.classfile.kotlin;
 
+import static proguard.classfile.kotlin.KotlinConstants.METADATA_KIND_CLASS;
+
+import java.util.List;
 import proguard.classfile.Clazz;
 import proguard.classfile.Field;
 import proguard.classfile.kotlin.flags.KotlinClassFlags;
+import proguard.classfile.kotlin.visitor.KotlinAnnotationVisitor;
 import proguard.classfile.kotlin.visitor.KotlinConstructorVisitor;
+import proguard.classfile.kotlin.visitor.KotlinEnumEntryVisitor;
 import proguard.classfile.kotlin.visitor.KotlinMetadataVisitor;
 import proguard.classfile.kotlin.visitor.KotlinTypeParameterVisitor;
 import proguard.classfile.kotlin.visitor.KotlinTypeVisitor;
@@ -28,188 +33,162 @@ import proguard.classfile.kotlin.visitor.KotlinVersionRequirementVisitor;
 import proguard.classfile.visitor.ClassVisitor;
 import proguard.classfile.visitor.MemberVisitor;
 
-import java.util.List;
+public class KotlinClassKindMetadata extends KotlinDeclarationContainerMetadata
+    implements KotlinAnnotatable {
 
-import static proguard.classfile.kotlin.KotlinConstants.METADATA_KIND_CLASS;
+  public String className;
+  public Clazz referencedClass;
 
-public class KotlinClassKindMetadata
-extends KotlinDeclarationContainerMetadata
-{
+  public List<KotlinTypeMetadata> superTypes;
 
-    public String className;
-    public Clazz  referencedClass;
+  public String companionObjectName;
+  public Clazz referencedCompanionClass;
+  public Field referencedCompanionField;
 
-    public List<KotlinTypeMetadata> superTypes;
+  public List<KotlinConstructorMetadata> constructors;
 
-    public String companionObjectName;
-    public Clazz  referencedCompanionClass;
-    public Field  referencedCompanionField;
+  public List<KotlinEnumEntryMetadata> enumEntries;
 
-    public List<KotlinConstructorMetadata> constructors;
+  public List<String> nestedClassNames;
+  public List<Clazz> referencedNestedClasses;
 
-    public List<String> enumEntryNames;
-    public List<Field>  referencedEnumEntries;
-    public List<String> nestedClassNames;
-    public List<Clazz>  referencedNestedClasses;
-    public List<String> sealedSubclassNames;
-    public List<Clazz>  referencedSealedSubClasses;
+  public List<String> sealedSubclassNames;
+  public List<Clazz> referencedSealedSubClasses;
 
-    public Clazz referencedDefaultImplsClass;
+  public Clazz referencedDefaultImplsClass;
 
-    public List<KotlinTypeParameterMetadata> typeParameters;
+  public List<KotlinTypeParameterMetadata> typeParameters;
 
-    public List<KotlinTypeMetadata> contextReceivers;
+  @Deprecated public List<KotlinTypeMetadata> contextReceivers;
 
-    public KotlinVersionRequirementMetadata versionRequirement;
+  public KotlinVersionRequirementMetadata versionRequirement;
 
-    public KotlinClassFlags flags;
+  public KotlinClassFlags flags;
 
-    public String             underlyingPropertyName;
-    public KotlinTypeMetadata underlyingPropertyType;
+  public String underlyingPropertyName;
+  public KotlinTypeMetadata underlyingPropertyType;
 
+  public List<KotlinAnnotation> annotations;
 
-    // Extensions.
+  // Extensions.
 
-    // The JVM internal name of the original class this anonymous object is copied from. Refers to the
-    // anonymous objects copied from bodies of inline functions to the use site by the Kotlin compiler.
-    public String anonymousObjectOriginName;
-    public Clazz  anonymousObjectOriginClass;
+  // The JVM internal name of the original class this anonymous object is copied from. Refers to the
+  // anonymous objects copied from bodies of inline functions to the use site by the Kotlin
+  // compiler.
+  public String anonymousObjectOriginName;
+  public Clazz anonymousObjectOriginClass;
 
+  public KotlinClassKindMetadata(int[] mv, int xi, String xs, String pn) {
+    super(METADATA_KIND_CLASS, mv, xi, xs, pn);
+  }
 
-    public KotlinClassKindMetadata(int[]  mv,
-                                   int    xi,
-                                   String xs,
-                                   String pn)
-    {
-        super(METADATA_KIND_CLASS, mv, xi, xs, pn);
+  @Override
+  public void accept(Clazz clazz, KotlinMetadataVisitor kotlinMetadataVisitor) {
+    kotlinMetadataVisitor.visitKotlinClassMetadata(clazz, this);
+  }
+
+  public void companionAccept(KotlinMetadataVisitor kotlinMetadataVisitor) {
+    if (referencedCompanionClass != null) {
+      referencedCompanionClass.kotlinMetadataAccept(kotlinMetadataVisitor);
     }
+  }
 
-
-    @Override
-    public void accept(Clazz clazz, KotlinMetadataVisitor kotlinMetadataVisitor)
-    {
-        kotlinMetadataVisitor.visitKotlinClassMetadata(clazz, this);
+  public void referencedCompanionFieldAccept(MemberVisitor memberVisitor) {
+    if (referencedClass != null && referencedCompanionField != null) {
+      referencedCompanionField.accept(referencedClass, memberVisitor);
     }
+  }
 
+  public void nestedClassesAccept(boolean visitCompanion, ClassVisitor classVisitor) {
+    for (Clazz nestedClazz : referencedNestedClasses) {
+      if (!visitCompanion && nestedClazz == referencedCompanionClass) {
+        continue;
+      }
 
-    public void companionAccept(KotlinMetadataVisitor kotlinMetadataVisitor)
-    {
-        if (referencedCompanionClass != null)
-        {
-            referencedCompanionClass.kotlinMetadataAccept(kotlinMetadataVisitor);
-        }
+      if (nestedClazz != null) {
+        nestedClazz.accept(classVisitor);
+      }
     }
+  }
 
-    public void referencedCompanionFieldAccept(MemberVisitor memberVisitor)
-    {
-        if (referencedClass          != null &&
-            referencedCompanionField != null)
-        {
-            referencedCompanionField.accept(referencedClass, memberVisitor);
-        }
+  public void sealedSubclassesAccept(ClassVisitor classVisitor) {
+    for (Clazz sealedSubclass : referencedSealedSubClasses) {
+      if (sealedSubclass != null) {
+        sealedSubclass.accept(classVisitor);
+      }
     }
+  }
 
-    public void nestedClassesAccept(boolean visitCompanion, ClassVisitor classVisitor)
-    {
-        for (Clazz nestedClazz : referencedNestedClasses) {
-            if (!visitCompanion && nestedClazz == referencedCompanionClass)
-            {
-                continue;
-            }
-
-            if (nestedClazz != null)
-            {
-                nestedClazz.accept(classVisitor);
-            }
-        }
+  public void superTypesAccept(Clazz clazz, KotlinTypeVisitor kotlinTypeVisitor) {
+    for (KotlinTypeMetadata superType : superTypes) {
+      superType.accept(clazz, this, kotlinTypeVisitor);
     }
+  }
 
-
-    public void sealedSubclassesAccept(ClassVisitor classVisitor)
-    {
-        for (Clazz sealedSubclass : referencedSealedSubClasses)
-        {
-            if (sealedSubclass != null)
-            {
-                sealedSubclass.accept(classVisitor);
-            }
-        }
+  public void constructorsAccept(Clazz clazz, KotlinConstructorVisitor kotlinConstructorVisitor) {
+    for (KotlinConstructorMetadata constructor : constructors) {
+      constructor.accept(clazz, this, kotlinConstructorVisitor);
     }
+  }
 
-
-    public void superTypesAccept(Clazz clazz, KotlinTypeVisitor kotlinTypeVisitor)
-    {
-        for (KotlinTypeMetadata superType : superTypes)
-        {
-            superType.accept(clazz, this, kotlinTypeVisitor);
-        }
+  public void typeParametersAccept(
+      Clazz clazz, KotlinTypeParameterVisitor kotlinTypeParameterVisitor) {
+    for (KotlinTypeParameterMetadata typeParameter : typeParameters) {
+      typeParameter.accept(clazz, this, kotlinTypeParameterVisitor);
     }
+  }
 
-
-    public void constructorsAccept(Clazz clazz, KotlinConstructorVisitor kotlinConstructorVisitor)
-    {
-        for (KotlinConstructorMetadata constructor : constructors)
-        {
-            constructor.accept(clazz, this, kotlinConstructorVisitor);
-        }
+  public void versionRequirementAccept(
+      Clazz clazz, KotlinVersionRequirementVisitor kotlinVersionRequirementVisitor) {
+    if (versionRequirement != null) {
+      versionRequirement.accept(clazz, this, kotlinVersionRequirementVisitor);
     }
+  }
 
-
-    public void typeParametersAccept(Clazz clazz, KotlinTypeParameterVisitor kotlinTypeParameterVisitor)
-    {
-        for (KotlinTypeParameterMetadata typeParameter : typeParameters)
-        {
-            typeParameter.accept(clazz, this, kotlinTypeParameterVisitor);
-        }
+  public void inlineClassUnderlyingPropertyTypeAccept(
+      Clazz clazz, KotlinTypeVisitor kotlinTypeVisitor) {
+    if (underlyingPropertyType != null) {
+      underlyingPropertyType.underlyingPropertyTypeAccept(clazz, this, kotlinTypeVisitor);
     }
+  }
 
-
-    public void versionRequirementAccept(Clazz                           clazz,
-                                         KotlinVersionRequirementVisitor kotlinVersionRequirementVisitor)
-    {
-        if (versionRequirement != null)
-        {
-            versionRequirement.accept(clazz,
-                                      this,
-                                      kotlinVersionRequirementVisitor);
-        }
+  public void contextReceiverTypesAccept(Clazz clazz, KotlinTypeVisitor kotlinTypeVisitor) {
+    if (contextReceivers != null) {
+      for (KotlinTypeMetadata contextReceiver : contextReceivers) {
+        kotlinTypeVisitor.visitClassContextReceiverType(clazz, this, contextReceiver);
+      }
     }
+  }
 
-
-    public void inlineClassUnderlyingPropertyTypeAccept(Clazz clazz, KotlinTypeVisitor kotlinTypeVisitor)
-    {
-        if (underlyingPropertyType != null)
-        {
-            underlyingPropertyType.underlyingPropertyTypeAccept(clazz, this, kotlinTypeVisitor);
-        }
+  public void enumEntriesAccept(Clazz clazz, KotlinEnumEntryVisitor kotlinEnumEntryVisitor) {
+    if (enumEntries != null) {
+      for (KotlinEnumEntryMetadata enumEntry : enumEntries) {
+        kotlinEnumEntryVisitor.visitAnyEnumEntry(clazz, this, enumEntry);
+      }
     }
+  }
 
-    public void contextReceiverTypesAccept(Clazz             clazz,
-                                           KotlinTypeVisitor kotlinTypeVisitor)
-    {
-        if (contextReceivers != null)
-        {
-            for (KotlinTypeMetadata contextReceiver : contextReceivers)
-            {
-                kotlinTypeVisitor.visitClassContextReceiverType(clazz, this, contextReceiver);
-            }
-        }
+  // Implementations for Object.
+  @Override
+  public String toString() {
+    return "Kotlin "
+        + (companionObjectName != null ? "accompanied " : "")
+        + (flags.isUsualClass ? "usual " : "")
+        + (flags.isInterface ? "interface " : "")
+        + (flags.isObject ? "object " : "")
+        + (flags.isData ? "data " : "")
+        + (flags.isData ? "data " : "")
+        + (flags.isCompanionObject ? "companion object " : "")
+        + (flags.isEnumEntry ? "enum entry " : "")
+        + "class("
+        + className
+        + ")";
+  }
+
+  @Override
+  public void annotationsAccept(Clazz clazz, KotlinAnnotationVisitor kotlinAnnotationVisitor) {
+    for (KotlinAnnotation annotation : annotations) {
+      kotlinAnnotationVisitor.visitClassAnnotation(clazz, this, annotation);
     }
-
-
-    // Implementations for Object.
-    @Override
-    public String toString()
-    {
-        return "Kotlin " +
-               (companionObjectName != null ? "accompanied " : "") +
-               (flags.isUsualClass      ? "usual "            : "") +
-               (flags.isInterface       ? "interface "        : "") +
-               (flags.isObject          ? "object "           : "") +
-               (flags.isData            ? "data "             : "") +
-               (flags.isData            ? "data "             : "") +
-               (flags.isCompanionObject ? "companion object " : "") +
-               (flags.isEnumEntry       ? "enum entry "       : "") +
-               "class(" + className + ")";
-    }
+  }
 }

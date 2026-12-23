@@ -18,31 +18,23 @@
 
 package proguard.analysis.cpa.defaults;
 
-import java.util.LinkedHashSet;
 import proguard.analysis.cpa.interfaces.AbstractState;
 import proguard.analysis.cpa.interfaces.Waitlist;
 
 /**
- * This {@link Waitlist} pops the last element,
- * i.e., performs a depth first traversal over the {@link Cfa}.
+ * This {@link Waitlist} pops the last element, i.e., performs a depth first traversal over the
+ * {@link Cfa}.
  *
- * @author Dmitry Ivanov
+ * @param <StateT> The states contained in the waitlist.
  */
-public class DepthFirstWaitlist extends AbstractWaitlist<LinkedHashSet<AbstractState>>
-{
+public class DepthFirstWaitlist<StateT extends AbstractState<StateT>>
+    extends AbstractWaitlist<StateT> {
+  // implementations for AbstractWaitlist
 
-    public DepthFirstWaitlist()
-    {
-        super(new LinkedHashSet<>());
-    }
-
-    // implementations for AbstractWaitlist
-
-    @Override
-    public AbstractState pop()
-    {
-        AbstractState result = waitlist.stream().skip(waitlist.size() - 1).findFirst().get();
-        waitlist.remove(result);
-        return result;
-    }
+  @Override
+  public StateT pop() {
+    StateT result = waitlist.stream().skip(waitlist.size() - 1).findFirst().get();
+    waitlist.remove(result);
+    return result;
+  }
 }

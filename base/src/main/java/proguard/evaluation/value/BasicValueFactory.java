@@ -17,191 +17,260 @@
  */
 package proguard.evaluation.value;
 
+import java.util.Objects;
+import org.jetbrains.annotations.NotNull;
+import proguard.analysis.datastructure.CodeLocation;
 import proguard.classfile.Clazz;
 import proguard.classfile.Method;
 import proguard.classfile.TypeConstants;
+import proguard.evaluation.value.object.AnalyzedObject;
 
-/**
- * This class provides methods to create and reuse Value instances.
- *
- * @author Eric Lafortune
- */
-public class BasicValueFactory
-implements   ValueFactory
-{
-    // Shared copies of Value objects, to avoid creating a lot of objects.
-    public static final UnknownValue   UNKNOWN_VALUE   = new UnknownValue();
-    public static final IntegerValue   INTEGER_VALUE   = new UnknownIntegerValue();
-    public static final LongValue      LONG_VALUE      = new UnknownLongValue();
-    public static final FloatValue     FLOAT_VALUE     = new UnknownFloatValue();
-    public static final DoubleValue    DOUBLE_VALUE    = new UnknownDoubleValue();
-    public static final ReferenceValue REFERENCE_VALUE = new UnknownReferenceValue();
+/** This class provides methods to create and reuse Value instances. */
+public class BasicValueFactory implements ValueFactory {
+  // Shared copies of Value objects, to avoid creating a lot of objects.
+  public static final UnknownValue UNKNOWN_VALUE = new UnknownValue();
+  public static final IntegerValue INTEGER_VALUE = new UnknownIntegerValue();
+  public static final LongValue LONG_VALUE = new UnknownLongValue();
+  public static final FloatValue FLOAT_VALUE = new UnknownFloatValue();
+  public static final DoubleValue DOUBLE_VALUE = new UnknownDoubleValue();
+  public static final ReferenceValue REFERENCE_VALUE = new UnknownReferenceValue();
 
+  // Implementations for BasicValueFactory.
 
-    // Implementations for BasicValueFactory.
-
-    public Value createValue(String  type,
-                             Clazz   referencedClass,
-                             boolean mayBeExtension,
-                             boolean mayBeNull)
-    {
-        switch (type.charAt(0))
-        {
-            case TypeConstants.VOID:    return null;
-            case TypeConstants.BOOLEAN:
-            case TypeConstants.BYTE:
-            case TypeConstants.CHAR:
-            case TypeConstants.SHORT:
-            case TypeConstants.INT:     return createIntegerValue();
-            case TypeConstants.LONG:    return createLongValue();
-            case TypeConstants.FLOAT:   return createFloatValue();
-            case TypeConstants.DOUBLE:  return createDoubleValue();
-            default:                    return createReferenceValue(type,
-                                                                    referencedClass,
-                                                                    mayBeExtension,
-                                                                    mayBeNull);
-        }
-    }
-
-
-    public IntegerValue createIntegerValue()
-    {
-        return INTEGER_VALUE;
-    }
-
-
-    public IntegerValue createIntegerValue(int value)
-    {
+  public Value createValue(
+      String type, Clazz referencedClass, boolean mayBeExtension, boolean mayBeNull) {
+    switch (type.charAt(0)) {
+      case TypeConstants.VOID:
+        return null;
+      case TypeConstants.BOOLEAN:
+      case TypeConstants.BYTE:
+      case TypeConstants.CHAR:
+      case TypeConstants.SHORT:
+      case TypeConstants.INT:
         return createIntegerValue();
-    }
-
-
-    public IntegerValue createIntegerValue(int min, int max)
-    {
-        return createIntegerValue();
-    }
-
-
-    public LongValue createLongValue()
-    {
-        return LONG_VALUE;
-    }
-
-
-    public LongValue createLongValue(long value)
-    {
+      case TypeConstants.LONG:
         return createLongValue();
-    }
-
-
-    public FloatValue createFloatValue()
-    {
-        return FLOAT_VALUE;
-    }
-
-
-    public FloatValue createFloatValue(float value)
-    {
+      case TypeConstants.FLOAT:
         return createFloatValue();
-    }
-
-
-    public DoubleValue createDoubleValue()
-    {
-        return DOUBLE_VALUE;
-    }
-
-
-    public DoubleValue createDoubleValue(double value)
-    {
+      case TypeConstants.DOUBLE:
         return createDoubleValue();
-    }
-
-
-    public ReferenceValue createReferenceValue()
-    {
-        return REFERENCE_VALUE;
-    }
-
-
-    public ReferenceValue createReferenceValueNull()
-    {
-        return REFERENCE_VALUE;
-    }
-
-
-    public ReferenceValue createReferenceValue(String  type,
-                                               Clazz   referencedClass,
-                                               boolean mayBeExtension,
-                                               boolean mayBeNull)
-    {
-        return createReferenceValue();
-    }
-
-    public ReferenceValue createReferenceValue(String  type,
-                                               Clazz   referencedClass,
-                                               boolean mayBeExtension,
-                                               boolean mayBeNull,
-                                               Object  value)
-    {
+      default:
         return createReferenceValue(type, referencedClass, mayBeExtension, mayBeNull);
     }
+  }
 
-    public ReferenceValue createReferenceValue(String  type,
-                                               Clazz   referencedClass,
-                                               boolean mayBeExtension,
-                                               boolean mayBeNull,
-                                               Clazz   creationClass,
-                                               Method  creationMethod,
-                                               int     creationOffset)
-    {
-        return createReferenceValue(type, referencedClass, mayBeExtension, mayBeNull);
+  @Override
+  public IntegerValue createIntegerValue() {
+    return INTEGER_VALUE;
+  }
+
+  @Override
+  public IntegerValue createIntegerValue(int value) {
+    return createIntegerValue();
+  }
+
+  @Override
+  public IntegerValue createIntegerValue(int min, int max) {
+    return createIntegerValue();
+  }
+
+  @Override
+  public LongValue createLongValue() {
+    return LONG_VALUE;
+  }
+
+  @Override
+  public LongValue createLongValue(long value) {
+    return createLongValue();
+  }
+
+  @Override
+  public FloatValue createFloatValue() {
+    return FLOAT_VALUE;
+  }
+
+  @Override
+  public FloatValue createFloatValue(float value) {
+    return createFloatValue();
+  }
+
+  @Override
+  public DoubleValue createDoubleValue() {
+    return DOUBLE_VALUE;
+  }
+
+  @Override
+  public DoubleValue createDoubleValue(double value) {
+    return createDoubleValue();
+  }
+
+  @Override
+  public ReferenceValue createReferenceValue() {
+    return REFERENCE_VALUE;
+  }
+
+  @Override
+  public ReferenceValue createReferenceValueNull() {
+    return REFERENCE_VALUE;
+  }
+
+  @Override
+  public ReferenceValue createReferenceValue(
+      String type, Clazz referencedClass, boolean mayBeExtension, boolean mayBeNull) {
+    return createReferenceValue();
+  }
+
+  /**
+   * Deprecated, use {@link BasicValueFactory#createReferenceValue(Clazz, boolean, boolean,
+   * AnalyzedObject)}.
+   */
+  @Override
+  @Deprecated
+  public ReferenceValue createReferenceValue(
+      String type, Clazz referencedClass, boolean mayBeExtension, boolean mayBeNull, Object value) {
+    return createReferenceValue(type, referencedClass, mayBeExtension, mayBeNull);
+  }
+
+  @Override
+  public ReferenceValue createReferenceValue(
+      Clazz referencedClass,
+      boolean mayBeExtension,
+      boolean mayBeNull,
+      @NotNull AnalyzedObject value) {
+    checkReferenceValue(value);
+    Object valueContent = value.isModeled() ? value.getModeledValue() : value.getPreciseValue();
+    return createReferenceValue(
+        value.getType(), referencedClass, mayBeExtension, mayBeNull, valueContent);
+  }
+
+  /**
+   * Deprecated, use {@link BasicValueFactory#createReferenceValue(String, Clazz, boolean, boolean,
+   * CodeLocation)}
+   */
+  @Override
+  @Deprecated
+  public ReferenceValue createReferenceValue(
+      String type,
+      Clazz referencedClass,
+      boolean mayBeExtension,
+      boolean mayBeNull,
+      Clazz creationClass,
+      Method creationMethod,
+      int creationOffset) {
+    return createReferenceValue(type, referencedClass, mayBeExtension, mayBeNull);
+  }
+
+  @Override
+  public ReferenceValue createReferenceValue(
+      String type,
+      Clazz referencedClass,
+      boolean mayBeExtension,
+      boolean mayBeNull,
+      CodeLocation creationLocation) {
+    checkCreationLocation(creationLocation);
+    return createReferenceValue(
+        type,
+        referencedClass,
+        mayBeExtension,
+        mayBeNull,
+        creationLocation.clazz,
+        (Method) creationLocation.member,
+        creationLocation.offset);
+  }
+
+  /**
+   * Deprecated, use {@link BasicValueFactory#createReferenceValue(Clazz, boolean, boolean,
+   * CodeLocation, AnalyzedObject)}
+   */
+  @Override
+  @Deprecated
+  public ReferenceValue createReferenceValue(
+      String type,
+      Clazz referencedClass,
+      boolean mayBeExtension,
+      boolean mayBeNull,
+      Clazz creationClass,
+      Method creationMethod,
+      int creationOffset,
+      Object value) {
+    return createReferenceValue(type, referencedClass, mayBeExtension, mayBeNull);
+  }
+
+  @Override
+  public ReferenceValue createReferenceValue(
+      Clazz referencedClass,
+      boolean mayBeExtension,
+      boolean mayBeNull,
+      CodeLocation creationLocation,
+      @NotNull AnalyzedObject value) {
+    checkReferenceValue(value);
+    checkCreationLocation(creationLocation);
+    Object valueContent = value.isModeled() ? value.getModeledValue() : value.getPreciseValue();
+    return createReferenceValue(
+        value.getType(),
+        referencedClass,
+        mayBeExtension,
+        mayBeNull,
+        creationLocation.clazz,
+        (Method) creationLocation.member,
+        creationLocation.offset,
+        valueContent);
+  }
+
+  @Override
+  public ReferenceValue createReferenceValueForId(
+      String type, Clazz referencedClass, boolean mayBeExtension, boolean mayBeNull, Object id) {
+    return createReferenceValue(type, referencedClass, mayBeExtension, mayBeNull);
+  }
+
+  /**
+   * Deprecated, use {@link BasicValueFactory#createReferenceValueForId(Clazz, boolean, boolean,
+   * Object, AnalyzedObject)}.
+   */
+  @Override
+  @Deprecated
+  public ReferenceValue createReferenceValueForId(
+      String type,
+      Clazz referencedClass,
+      boolean mayBeExtension,
+      boolean mayBeNull,
+      Object id,
+      Object value) {
+    return createReferenceValue(type, referencedClass, mayBeExtension, mayBeNull);
+  }
+
+  @Override
+  public ReferenceValue createReferenceValueForId(
+      Clazz referencedClass,
+      boolean mayBeExtension,
+      boolean mayBeNull,
+      Object id,
+      @NotNull AnalyzedObject value) {
+    checkReferenceValue(value);
+    Object valueContent = value.isModeled() ? value.getModeledValue() : value.getPreciseValue();
+    return createReferenceValueForId(
+        value.getType(), referencedClass, mayBeExtension, mayBeNull, id, valueContent);
+  }
+
+  @Override
+  public ReferenceValue createArrayReferenceValue(
+      String type, Clazz referencedClass, IntegerValue arrayLength) {
+    return createReferenceValue(type, referencedClass, false, false);
+  }
+
+  @Override
+  public ReferenceValue createArrayReferenceValue(
+      String type, Clazz referencedClass, IntegerValue arrayLength, Object elementValues) {
+    return createArrayReferenceValue(type, referencedClass, arrayLength);
+  }
+
+  protected static void checkReferenceValue(AnalyzedObject value) {
+    Objects.requireNonNull(value, "The object value should not be null");
+  }
+
+  protected static void checkCreationLocation(CodeLocation creationLocation) {
+    if (!(creationLocation.member instanceof Method)) {
+      throw new IllegalStateException("The creation location needs to be in a method");
     }
-
-    public ReferenceValue createReferenceValue(String  type,
-                                               Clazz   referencedClass,
-                                               boolean mayBeExtension,
-                                               boolean mayBeNull,
-                                               Clazz   creationClass,
-                                               Method  creationMethod,
-                                               int     creationOffset,
-                                               Object  value)
-    {
-        return createReferenceValue(type, referencedClass, mayBeExtension, mayBeNull);
-    }
-
-    public ReferenceValue createReferenceValueForId(String  type,
-                                                    Clazz   referencedClass,
-                                                    boolean mayBeExtension,
-                                                    boolean mayBeNull,
-                                                    Object  id)
-    {
-        return createReferenceValue(type, referencedClass, mayBeExtension, mayBeNull);
-    }
-
-    public ReferenceValue createReferenceValueForId(String  type,
-                                                    Clazz   referencedClass,
-                                                    boolean mayBeExtension,
-                                                    boolean mayBeNull,
-                                                    Object  id,
-                                                    Object  value)
-    {
-        return createReferenceValue(type, referencedClass, mayBeExtension, mayBeNull);
-    }
-
-    public ReferenceValue createArrayReferenceValue(String       type,
-                                                    Clazz        referencedClass,
-                                                    IntegerValue arrayLength)
-    {
-        return createReferenceValue(type, referencedClass, false, false);
-    }
-
-
-    public ReferenceValue createArrayReferenceValue(String       type,
-                                                    Clazz        referencedClass,
-                                                    IntegerValue arrayLength,
-                                                    Value        elementValue)
-    {
-        return createArrayReferenceValue(type, referencedClass, arrayLength);
-    }
+  }
 }

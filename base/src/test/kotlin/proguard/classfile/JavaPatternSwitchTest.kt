@@ -11,14 +11,14 @@ import io.kotest.core.spec.style.FreeSpec
 import io.kotest.matchers.shouldNotBe
 import proguard.testutils.ClassPoolBuilder
 import proguard.testutils.JavaSource
-import proguard.testutils.RequiresJavaVersion
+import proguard.testutils.RequiresJavaExtension
 import proguard.testutils.currentJavaVersion
 
 /**
  * Test the pattern matching switch in Java 18.
  */
-@RequiresJavaVersion(18, 18)
 class JavaPatternSwitchTest : FreeSpec({
+    extensions(RequiresJavaExtension(18, 18))
 
     "Test PatternSwitch" - {
         "Instance of" - {
@@ -40,10 +40,13 @@ class JavaPatternSwitchTest : FreeSpec({
                             System.out.println(formatted);
                         }
                     }
-                    """.trimIndent()
+                    """.trimIndent(),
                 ),
-                javacArguments = if (currentJavaVersion == 18)
-                    listOf("--enable-preview", "--release", "18") else emptyList()
+                javacArguments = if (currentJavaVersion == 18) {
+                    listOf("--enable-preview", "--release", "18")
+                } else {
+                    emptyList()
+                },
             )
 
             "$className class should be in program class pool" {
@@ -68,10 +71,13 @@ class JavaPatternSwitchTest : FreeSpec({
                             System.out.println(formatted);
                         }
                     }
-                    """.trimIndent()
+                    """.trimIndent(),
                 ),
-                javacArguments = if (currentJavaVersion == 18)
-                    listOf("--enable-preview", "--release", "18") else emptyList()
+                javacArguments = if (currentJavaVersion == 18) {
+                    listOf("--enable-preview", "--release", "18")
+                } else {
+                    emptyList()
+                },
             )
             "$className class should be in program class pool" {
                 programClassPool.getClass(className) shouldNotBe null
@@ -93,10 +99,13 @@ class JavaPatternSwitchTest : FreeSpec({
                             System.out.println(formatted);
                         }
                     }
-                    """.trimIndent()
+                    """.trimIndent(),
                 ),
-                javacArguments = if (currentJavaVersion == 18)
-                    listOf("--enable-preview", "--release", "18") else emptyList()
+                javacArguments = if (currentJavaVersion == 18) {
+                    listOf("--enable-preview", "--release", "18")
+                } else {
+                    emptyList()
+                },
             )
 
             "$className class should be in program class pool" {
@@ -118,10 +127,13 @@ class JavaPatternSwitchTest : FreeSpec({
                             };
                         }
                     }
-                    """.trimIndent()
+                    """.trimIndent(),
                 ),
-                javacArguments = if (currentJavaVersion == 18)
-                    listOf("--enable-preview", "--release", "18") else emptyList()
+                javacArguments = if (currentJavaVersion == 18) {
+                    listOf("--enable-preview", "--release", "18")
+                } else {
+                    emptyList()
+                },
             )
 
             "$className class should be in program class pool" {
@@ -143,10 +155,13 @@ class JavaPatternSwitchTest : FreeSpec({
                             };
                         }
                     }
-                    """.trimIndent()
+                    """.trimIndent(),
                 ),
-                javacArguments = if (currentJavaVersion == 18)
-                    listOf("--enable-preview", "--release", "18") else emptyList()
+                javacArguments = if (currentJavaVersion == 18) {
+                    listOf("--enable-preview", "--release", "18")
+                } else {
+                    emptyList()
+                },
             )
 
             "$className class should be in program class pool" {
@@ -174,10 +189,13 @@ class JavaPatternSwitchTest : FreeSpec({
                             };
                         }
                     }
-                    """.trimIndent()
+                    """.trimIndent(),
                 ),
-                javacArguments = if (currentJavaVersion == 18)
-                    listOf("--enable-preview", "--release", "18") else emptyList()
+                javacArguments = if (currentJavaVersion == 18) {
+                    listOf("--enable-preview", "--release", "18")
+                } else {
+                    emptyList()
+                },
             )
 
             "$className class should be in program class pool" {
@@ -202,10 +220,13 @@ class JavaPatternSwitchTest : FreeSpec({
                             };
                         }
                     }
-                    """.trimIndent()
+                    """.trimIndent(),
                 ),
-                javacArguments = if (currentJavaVersion == 18)
-                    listOf("--enable-preview", "--release", "18") else emptyList()
+                javacArguments = if (currentJavaVersion == 18) {
+                    listOf("--enable-preview", "--release", "18")
+                } else {
+                    emptyList()
+                },
             )
 
             "$className class should be in program class pool" {

@@ -1,7 +1,7 @@
 /*
  * ProGuardCORE -- library to process Java bytecode.
  *
- * Copyright (c) 2002-2020 Guardsquare NV
+ * Copyright (c) 2002-2023 Guardsquare NV
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,6 +17,8 @@
  */
 package proguard.util;
 
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.Set;
 
 /**
@@ -24,29 +26,26 @@ import java.util.Set;
  *
  * @author Johan Leys
  */
-public class CollectionMatcher extends StringMatcher
-{
-    private final Set<String> set;
+public class CollectionMatcher extends StringMatcher {
+  private final Set<String> set;
 
+  public CollectionMatcher(Set<String> set) {
+    this.set = set;
+  }
 
-    public CollectionMatcher(Set<String> set)
-    {
-        this.set = set;
-    }
+  public CollectionMatcher(String... strings) {
+    this(new HashSet<>(Arrays.asList(strings)));
+  }
 
+  // Implementations for StringMatcher.
 
-    // Implementations for StringMatcher.
+  @Override
+  public boolean matches(String string) {
+    return set.contains(string);
+  }
 
-    @Override
-    public boolean matches(String string)
-    {
-        return set.contains(string);
-    }
-
-
-    @Override
-    protected boolean matches(String string, int beginOffset, int endOffset)
-    {
-        return set.contains(string.substring(beginOffset, endOffset));
-    }
+  @Override
+  protected boolean matches(String string, int beginOffset, int endOffset) {
+    return set.contains(string.substring(beginOffset, endOffset));
+  }
 }

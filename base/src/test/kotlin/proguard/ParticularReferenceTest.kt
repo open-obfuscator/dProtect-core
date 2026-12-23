@@ -7,6 +7,7 @@
 
 package proguard
 
+import io.kotest.assertions.shouldFail
 import io.kotest.assertions.throwables.shouldNotThrowAny
 import io.kotest.core.spec.style.FreeSpec
 import io.kotest.matchers.collections.shouldContain
@@ -15,26 +16,45 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.types.shouldBeInstanceOf
 import proguard.classfile.AccessConstants.PUBLIC
+import proguard.classfile.ClassConstants
+import proguard.classfile.ProgramClass
 import proguard.classfile.VersionConstants.CLASS_VERSION_1_8
 import proguard.classfile.editor.ClassBuilder
-import proguard.classfile.util.ClassUtil
+import proguard.evaluation.BasicInvocationUnit
+import proguard.evaluation.PartialEvaluator
 import proguard.evaluation.ParticularReferenceValueFactory
+import proguard.evaluation.value.ArrayReferenceValue
+import proguard.evaluation.value.ArrayReferenceValueFactory
 import proguard.evaluation.value.IdentifiedReferenceValue
 import proguard.evaluation.value.ParticularIntegerValue
 import proguard.evaluation.value.ParticularReferenceValue
 import proguard.evaluation.value.ParticularValueFactory
 import proguard.evaluation.value.TypedReferenceValue
 import proguard.evaluation.value.UnknownReferenceValue
+import proguard.evaluation.value.ValueFactory
+import proguard.evaluation.value.`object`.AnalyzedObjectFactory
 import proguard.testutils.AssemblerSource
 import proguard.testutils.ClassPoolBuilder
 import proguard.testutils.JavaSource
+import proguard.testutils.PartialEvaluatorUtil
 import proguard.util.MethodWithStack
 import proguard.util.PartialEvaluatorHelper
 
 class ParticularReferenceTest : FreeSpec({
 
+    "generalize() is commutative" - {
+        val clazz = ProgramClass()
+        val a = ParticularReferenceValue(clazz, ParticularReferenceValueFactory(), 1, AnalyzedObjectFactory.createPrecise("value"))
+        val b = ParticularReferenceValue(clazz, ParticularReferenceValueFactory(), 2, AnalyzedObjectFactory.createPrecise("value"))
+
+        // FIXME: This should ideally pass, but it's a known bug. See {@link ParticularReferenceValue#generalize()} for details.
+        shouldFail {
+            a.generalize(b) shouldBe b.generalize(a)
+        }
+    }
+
     "Simple empty value in Constructor" - {
-        val (programClassPool, _) = ClassPoolBuilder.fromSource(
+        val (programClassPool, libraryClassPool) = ClassPoolBuilder.fromSource(
             JavaSource(
                 "A.java",
                 """
@@ -44,12 +64,12 @@ class ParticularReferenceTest : FreeSpec({
                         System.out.println(s);
                     }
                 }
-                """
+                """,
             ),
-            javacArguments = listOf("-source", "8", "-target", "8")
+            javacArguments = listOf("-source", "8", "-target", "8"),
         )
 
-        val invocationsWithStack = PartialEvaluatorHelper.evaluateMethod("A", "ctor", "()V", programClassPool)
+        val invocationsWithStack = PartialEvaluatorHelper.evaluateMethod("A", "ctor", "()V", programClassPool, libraryClassPool)
 
         "Expected number of instructions" {
             invocationsWithStack.keys shouldHaveSize 2
@@ -79,7 +99,7 @@ class ParticularReferenceTest : FreeSpec({
     }
 
     "Unknown value if different possibilities exist - loop" - {
-        val (programClassPool, _) = ClassPoolBuilder.fromSource(
+        val (programClassPool, libraryClassPool) = ClassPoolBuilder.fromSource(
             JavaSource(
                 "A.java",
                 """
@@ -93,12 +113,12 @@ class ParticularReferenceTest : FreeSpec({
                         System.out.println(sb.toString());
                     }
                 }
-                """
+                """,
             ),
-            javacArguments = listOf("-source", "8", "-target", "8")
+            javacArguments = listOf("-source", "8", "-target", "8"),
         )
 
-        val invocationsWithStack = PartialEvaluatorHelper.evaluateMethod("A", "loop", "()V", programClassPool)
+        val invocationsWithStack = PartialEvaluatorHelper.evaluateMethod("A", "loop", "()V", programClassPool, libraryClassPool)
 
         "Expected number of instructions" {
             invocationsWithStack.keys shouldHaveSize 5
@@ -117,7 +137,7 @@ class ParticularReferenceTest : FreeSpec({
     }
 
     "Unknown value if different possibilities exist - branch" - {
-        val (programClassPool, _) = ClassPoolBuilder.fromSource(
+        val (programClassPool, libraryClassPool) = ClassPoolBuilder.fromSource(
             JavaSource(
                 "A.java",
                 """
@@ -135,12 +155,12 @@ class ParticularReferenceTest : FreeSpec({
                         System.out.println(sb.toString());
                     }
                 }
-                """
+                """,
             ),
-            javacArguments = listOf("-source", "8", "-target", "8")
+            javacArguments = listOf("-source", "8", "-target", "8"),
         )
 
-        val invocationsWithStack = PartialEvaluatorHelper.evaluateMethod("A", "branch", "(I)V", programClassPool)
+        val invocationsWithStack = PartialEvaluatorHelper.evaluateMethod("A", "branch", "(I)V", programClassPool, libraryClassPool)
 
         "Expected number of instructions" {
             invocationsWithStack.keys shouldHaveSize 5
@@ -157,7 +177,7 @@ class ParticularReferenceTest : FreeSpec({
     }
 
     "Unknown value for non-final field" - {
-        val (programClassPool, _) = ClassPoolBuilder.fromSource(
+        val (programClassPool, libraryClassPool) = ClassPoolBuilder.fromSource(
             JavaSource(
                 "A.java",
                 """
@@ -168,12 +188,12 @@ class ParticularReferenceTest : FreeSpec({
                         System.out.println(sb.toString());
                     }
                 }
-                """
+                """,
             ),
-            javacArguments = listOf("-source", "8", "-target", "8")
+            javacArguments = listOf("-source", "8", "-target", "8"),
         )
 
-        val invocationsWithStack = PartialEvaluatorHelper.evaluateMethod("A", "field", "()V", programClassPool)
+        val invocationsWithStack = PartialEvaluatorHelper.evaluateMethod("A", "field", "()V", programClassPool, libraryClassPool)
 
         "Expected number of instructions" {
             invocationsWithStack.keys shouldHaveSize 3
@@ -192,7 +212,7 @@ class ParticularReferenceTest : FreeSpec({
     }
 
     "Simple usage" - {
-        val (programClassPool, _) = ClassPoolBuilder.fromSource(
+        val (programClassPool, libraryClassPool) = ClassPoolBuilder.fromSource(
             JavaSource(
                 "A.java",
                 """
@@ -202,12 +222,12 @@ class ParticularReferenceTest : FreeSpec({
                             System.out.println("StringValue");
                         }
                     }
-                """
+                """,
             ),
-            javacArguments = listOf("-source", "8", "-target", "8")
+            javacArguments = listOf("-source", "8", "-target", "8"),
         )
 
-        val invocationsWithStack = PartialEvaluatorHelper.evaluateMethod("A", "append", "()V", programClassPool)
+        val invocationsWithStack = PartialEvaluatorHelper.evaluateMethod("A", "append", "()V", programClassPool, libraryClassPool)
 
         "Expected number of instructions" {
             invocationsWithStack.keys shouldHaveSize 1
@@ -220,7 +240,7 @@ class ParticularReferenceTest : FreeSpec({
     }
 
     "Simple concat" - {
-        val (programClassPool, _) = ClassPoolBuilder.fromSource(
+        val (programClassPool, libraryClassPool) = ClassPoolBuilder.fromSource(
             JavaSource(
                 "A.java",
                 """
@@ -232,12 +252,12 @@ class ParticularReferenceTest : FreeSpec({
                         System.out.println(s);
                     }
                 }
-                """
+                """,
             ),
-            javacArguments = listOf("-source", "8", "-target", "8")
+            javacArguments = listOf("-source", "8", "-target", "8"),
         )
 
-        val invocationsWithStack = PartialEvaluatorHelper.evaluateMethod("A", "append", "()V", programClassPool)
+        val invocationsWithStack = PartialEvaluatorHelper.evaluateMethod("A", "append", "()V", programClassPool, libraryClassPool)
 
         "Expected number of instructions" {
             invocationsWithStack.keys shouldHaveSize 5
@@ -250,7 +270,7 @@ class ParticularReferenceTest : FreeSpec({
     }
 
     "Simple append" - {
-        val (programClassPool, _) = ClassPoolBuilder.fromSource(
+        val (programClassPool, libraryClassPool) = ClassPoolBuilder.fromSource(
             JavaSource(
                 "A.java",
                 """
@@ -263,12 +283,12 @@ class ParticularReferenceTest : FreeSpec({
                         System.out.println(sb.toString());
                     }
                 }
-                """
+                """,
             ),
-            javacArguments = listOf("-source", "8", "-target", "8")
+            javacArguments = listOf("-source", "8", "-target", "8"),
         )
 
-        val invocationsWithStack = PartialEvaluatorHelper.evaluateMethod("A", "append", "()V", programClassPool)
+        val invocationsWithStack = PartialEvaluatorHelper.evaluateMethod("A", "append", "()V", programClassPool, libraryClassPool)
 
         "Expected number of instructions" {
             invocationsWithStack.keys shouldHaveSize 4
@@ -281,7 +301,7 @@ class ParticularReferenceTest : FreeSpec({
     }
 
     "Append length" - {
-        val (programClassPool, _) = ClassPoolBuilder.fromSource(
+        val (programClassPool, libraryClassPool) = ClassPoolBuilder.fromSource(
             JavaSource(
                 "A.java",
                 """
@@ -295,12 +315,12 @@ class ParticularReferenceTest : FreeSpec({
                         System.out.println(sb.toString());
                     }
                 }
-                """
+                """,
             ),
-            javacArguments = listOf("-source", "8", "-target", "8")
+            javacArguments = listOf("-source", "8", "-target", "8"),
         )
 
-        val invocationsWithStack = PartialEvaluatorHelper.evaluateMethod("A", "stringLength", "()V", programClassPool)
+        val invocationsWithStack = PartialEvaluatorHelper.evaluateMethod("A", "stringLength", "()V", programClassPool, libraryClassPool)
 
         "Expected number of instructions" {
             invocationsWithStack.keys shouldHaveSize 6
@@ -313,7 +333,7 @@ class ParticularReferenceTest : FreeSpec({
     }
 
     "Simple String concat" - {
-        val (programClassPool, _) = ClassPoolBuilder.fromSource(
+        val (programClassPool, libraryClassPool) = ClassPoolBuilder.fromSource(
             JavaSource(
                 "A.java",
                 """
@@ -327,12 +347,12 @@ class ParticularReferenceTest : FreeSpec({
                     }
 
                 }
-                """
+                """,
             ),
-            javacArguments = listOf("-source", "8", "-target", "8")
+            javacArguments = listOf("-source", "8", "-target", "8"),
         )
 
-        val invocationsWithStack = PartialEvaluatorHelper.evaluateMethod("A", "concat", "()V", programClassPool)
+        val invocationsWithStack = PartialEvaluatorHelper.evaluateMethod("A", "concat", "()V", programClassPool, libraryClassPool)
 
         "Expected number of instructions" {
             invocationsWithStack.keys shouldHaveSize 6
@@ -344,7 +364,7 @@ class ParticularReferenceTest : FreeSpec({
         }
     }
     "Static final field" - {
-        val (programClassPool, _) = ClassPoolBuilder.fromSource(
+        val (programClassPool, libraryClassPool) = ClassPoolBuilder.fromSource(
             JavaSource(
                 "A.java",
                 """
@@ -357,12 +377,12 @@ class ParticularReferenceTest : FreeSpec({
                     }
 
                 }
-                """
+                """,
             ),
-            javacArguments = listOf("-source", "8", "-target", "8")
+            javacArguments = listOf("-source", "8", "-target", "8"),
         )
 
-        val invocationsWithStack = PartialEvaluatorHelper.evaluateMethod("A", "concat", "()V", programClassPool)
+        val invocationsWithStack = PartialEvaluatorHelper.evaluateMethod("A", "concat", "()V", programClassPool, libraryClassPool)
 
         "Expected number of instructions" {
             invocationsWithStack.keys shouldHaveSize 5
@@ -375,7 +395,7 @@ class ParticularReferenceTest : FreeSpec({
     }
 
     "StringBuilder functions" - {
-        val (programClassPool, _) = ClassPoolBuilder.fromSource(
+        val (programClassPool, libraryClassPool) = ClassPoolBuilder.fromSource(
             JavaSource(
                 "A.java",
                 """
@@ -391,12 +411,12 @@ class ParticularReferenceTest : FreeSpec({
                     }
 
                 }
-                """
+                """,
             ),
-            javacArguments = listOf("-source", "8", "-target", "8")
+            javacArguments = listOf("-source", "8", "-target", "8"),
         )
 
-        val invocationsWithStack = PartialEvaluatorHelper.evaluateMethod("A", "functions", "()V", programClassPool)
+        val invocationsWithStack = PartialEvaluatorHelper.evaluateMethod("A", "functions", "()V", programClassPool, libraryClassPool)
 
         "Expected number of instructions" {
             invocationsWithStack.keys shouldHaveSize 8
@@ -409,7 +429,7 @@ class ParticularReferenceTest : FreeSpec({
     }
 
     "StringBuffer functions" - {
-        val (programClassPool, _) = ClassPoolBuilder.fromSource(
+        val (programClassPool, libraryClassPool) = ClassPoolBuilder.fromSource(
             JavaSource(
                 "A.java",
                 """
@@ -425,12 +445,12 @@ class ParticularReferenceTest : FreeSpec({
                     }
 
                 }
-                """
+                """,
             ),
-            javacArguments = listOf("-source", "8", "-target", "8")
+            javacArguments = listOf("-source", "8", "-target", "8"),
         )
 
-        val invocationsWithStack = PartialEvaluatorHelper.evaluateMethod("A", "functions", "()V", programClassPool)
+        val invocationsWithStack = PartialEvaluatorHelper.evaluateMethod("A", "functions", "()V", programClassPool, libraryClassPool)
 
         "Expected number of instructions" {
             invocationsWithStack.keys shouldHaveSize 8
@@ -443,7 +463,7 @@ class ParticularReferenceTest : FreeSpec({
     }
 
     "String functions" - {
-        val (programClassPool, _) = ClassPoolBuilder.fromSource(
+        val (programClassPool, libraryClassPool) = ClassPoolBuilder.fromSource(
             JavaSource(
                 "A.java",
                 """
@@ -463,12 +483,12 @@ class ParticularReferenceTest : FreeSpec({
                     }
 
                 }
-                """
+                """,
             ),
-            javacArguments = listOf("-source", "8", "-target", "8")
+            javacArguments = listOf("-source", "8", "-target", "8"),
         )
 
-        val invocationsWithStack = PartialEvaluatorHelper.evaluateMethod("A", "functions", "()V", programClassPool)
+        val invocationsWithStack = PartialEvaluatorHelper.evaluateMethod("A", "functions", "()V", programClassPool, libraryClassPool)
 
         "Expected number of instructions" {
             invocationsWithStack.keys shouldHaveSize 7
@@ -481,7 +501,7 @@ class ParticularReferenceTest : FreeSpec({
     }
 
     "Failed casting" - {
-        val (programClassPool, _) = ClassPoolBuilder.fromSource(
+        val (programClassPool, libraryClassPool) = ClassPoolBuilder.fromSource(
             JavaSource(
                 "A.java",
                 """
@@ -492,12 +512,12 @@ class ParticularReferenceTest : FreeSpec({
                         System.out.println((String) o);
                     }
                 }
-                """
+                """,
             ),
-            javacArguments = listOf("-source", "8", "-target", "8")
+            javacArguments = listOf("-source", "8", "-target", "8"),
         )
 
-        val invocationsWithStack = PartialEvaluatorHelper.evaluateMethod("A", "cast", "()V", programClassPool)
+        val invocationsWithStack = PartialEvaluatorHelper.evaluateMethod("A", "cast", "()V", programClassPool, libraryClassPool)
 
         "Expected number of instructions" {
             invocationsWithStack.keys shouldHaveSize 2
@@ -513,7 +533,7 @@ class ParticularReferenceTest : FreeSpec({
     }
 
     "Correct internal stack state after partial evaluation - StringBuilder" - {
-        val (programClassPool, _) = ClassPoolBuilder.fromSource(
+        val (programClassPool, libraryClassPool) = ClassPoolBuilder.fromSource(
             JavaSource(
                 "A.java",
                 """
@@ -529,12 +549,12 @@ class ParticularReferenceTest : FreeSpec({
                     }
 
                 }
-                """
+                """,
             ),
-            javacArguments = listOf("-source", "8", "-target", "8")
+            javacArguments = listOf("-source", "8", "-target", "8"),
         )
 
-        val invocationsWithStack = PartialEvaluatorHelper.evaluateMethod("A", "functions", "()V", programClassPool)
+        val invocationsWithStack = PartialEvaluatorHelper.evaluateMethod("A", "functions", "()V", programClassPool, libraryClassPool)
 
         "Expected number of instructions" {
             invocationsWithStack.keys shouldHaveSize 8
@@ -582,7 +602,7 @@ class ParticularReferenceTest : FreeSpec({
     }
 
     "Correct internal stack state after partial evaluation - StringBuffer" - {
-        val (programClassPool, _) = ClassPoolBuilder.fromSource(
+        val (programClassPool, libraryClassPool) = ClassPoolBuilder.fromSource(
             JavaSource(
                 "A.java",
                 """
@@ -598,12 +618,12 @@ class ParticularReferenceTest : FreeSpec({
                     }
 
                 }
-                """
+                """,
             ),
-            javacArguments = listOf("-source", "8", "-target", "8")
+            javacArguments = listOf("-source", "8", "-target", "8"),
         )
 
-        val invocationsWithStack = PartialEvaluatorHelper.evaluateMethod("A", "functions", "()V", programClassPool)
+        val invocationsWithStack = PartialEvaluatorHelper.evaluateMethod("A", "functions", "()V", programClassPool, libraryClassPool)
 
         "Expected number of instructions" {
             invocationsWithStack.keys shouldHaveSize 8
@@ -658,18 +678,17 @@ class ParticularReferenceTest : FreeSpec({
         "No exception" {
             shouldNotThrowAny {
                 ParticularReferenceValue(
-                    ClassUtil.internalTypeFromClassName(charSequenceClass.name),
                     charSequenceClass,
                     null,
                     0,
-                    ""
+                    AnalyzedObjectFactory.createPrecise(""),
                 )
             }
         }
     }
 
     "Load primitive value from static final field" - {
-        val (programClassPool, _) = ClassPoolBuilder.fromSource(
+        val (programClassPool, libraryClassPool) = ClassPoolBuilder.fromSource(
             AssemblerSource(
                 "A.jbc",
                 """
@@ -688,12 +707,12 @@ class ParticularReferenceTest : FreeSpec({
                             return
                         }
                     }
-                """.trimIndent()
+                """.trimIndent(),
             ),
-            javacArguments = listOf("-source", "8", "-target", "8")
+            javacArguments = listOf("-source", "8", "-target", "8"),
         )
 
-        val invocationsWithStack = PartialEvaluatorHelper.evaluateMethod("A", "staticfield", "()V", programClassPool)
+        val invocationsWithStack = PartialEvaluatorHelper.evaluateMethod("A", "staticfield", "()V", programClassPool, libraryClassPool)
 
         "getstatic loaded int parameter" {
             val value = invocationsWithStack[6]!!.stack[0]
@@ -704,7 +723,7 @@ class ParticularReferenceTest : FreeSpec({
     }
 
     "Load reference value from static final field" - {
-        val (programClassPool, _) = ClassPoolBuilder.fromSource(
+        val (programClassPool, libraryClassPool) = ClassPoolBuilder.fromSource(
             AssemblerSource(
                 "A.jbc",
                 """
@@ -723,12 +742,12 @@ class ParticularReferenceTest : FreeSpec({
                             return
                         }
                     }
-                """.trimIndent()
+                """.trimIndent(),
             ),
-            javacArguments = listOf("-source", "8", "-target", "8")
+            javacArguments = listOf("-source", "8", "-target", "8"),
         )
 
-        val invocationsWithStack = PartialEvaluatorHelper.evaluateMethod("A", "staticfield", "()V", programClassPool)
+        val invocationsWithStack = PartialEvaluatorHelper.evaluateMethod("A", "staticfield", "()V", programClassPool, libraryClassPool)
 
         "getstatic loaded String parameter" {
             checkExpectedValueParticularReferenceValue(invocationsWithStack, 6, 0, "42")
@@ -737,7 +756,7 @@ class ParticularReferenceTest : FreeSpec({
     }
 
     "String function returning reference array " - {
-        val (programClassPool, _) = ClassPoolBuilder.fromSource(
+        val (programClassPool, libraryClassPool) = ClassPoolBuilder.fromSource(
             JavaSource(
                 "A.java",
                 """
@@ -749,46 +768,18 @@ class ParticularReferenceTest : FreeSpec({
                         System.out.println(arr);
                     }
                 }
-                """
+                """,
             ),
-            javacArguments = listOf("-source", "8", "-target", "8")
+            javacArguments = listOf("-source", "8", "-target", "8"),
         )
 
-        val invocationsWithStack = PartialEvaluatorHelper.evaluateMethod("A", "functions", "()V", programClassPool)
+        val invocationsWithStack = PartialEvaluatorHelper.evaluateMethod("A", "functions", "()V", programClassPool, libraryClassPool)
 
         "String array evaluated correctly" {
             val value = invocationsWithStack[14]!!.stack[0]
-            value.shouldBeInstanceOf<ParticularReferenceValue>()
+            // NB: this is not an IdentifiedArrayReferenceValue because ArrayReferenceValueFactory does not support identified arrays
+            value.shouldBeInstanceOf<ArrayReferenceValue>()
             value.type shouldBe "[Ljava/lang/String;"
-            value.value() shouldBe arrayOf("42", "43")
-        }
-    }
-
-    "String function returning primitive array " - {
-        val (programClassPool, _) = ClassPoolBuilder.fromSource(
-            JavaSource(
-                "A.java",
-                """
-                class A {
-                    public void functions() throws java.io.UnsupportedEncodingException
-                    {
-                        String str = "42";
-                        byte[] arr = str.getBytes("UTF-8");
-                        System.out.println(arr);
-                    }
-                }
-                """
-            ),
-            javacArguments = listOf("-source", "8", "-target", "8")
-        )
-
-        val invocationsWithStack = PartialEvaluatorHelper.evaluateMethod("A", "functions", "()V", programClassPool)
-
-        "Primitive array evaluated correctly" {
-            val value = invocationsWithStack[14]!!.stack[0]
-            value.shouldBeInstanceOf<ParticularReferenceValue>()
-            value.type shouldBe "[B"
-            value.value() shouldBe arrayOf(52.toByte(), 50.toByte())
         }
     }
 
@@ -801,14 +792,13 @@ class ParticularReferenceTest : FreeSpec({
             false,
             false,
             valueFactory,
-            0
+            0,
         )
         val particular = ParticularReferenceValue(
-            "Ljava/lang/StringBuilder;",
             stringBuilderClazz,
             valueFactory,
             0,
-            StringBuilder()
+            AnalyzedObjectFactory.createPrecise(StringBuilder()),
         )
 
         "Then identified.generalize(particular) should be identified" {
@@ -829,18 +819,16 @@ class ParticularReferenceTest : FreeSpec({
         val stringBuilderClazz = ClassPoolBuilder.libraryClassPool.getClass("java/lang/StringBuilder")
         val stringBuilder = StringBuilder()
         val particular1 = ParticularReferenceValue(
-            "Ljava/lang/StringBuilder;",
             stringBuilderClazz,
             valueFactory,
             0,
-            stringBuilder
+            AnalyzedObjectFactory.createPrecise(stringBuilder),
         )
         val particular2 = ParticularReferenceValue(
-            "Ljava/lang/StringBuilder;",
             stringBuilderClazz,
             valueFactory,
             0,
-            stringBuilder
+            AnalyzedObjectFactory.createPrecise(stringBuilder),
         )
 
         "Then particular1.generalize(particular2) should be particular" {
@@ -865,13 +853,13 @@ class ParticularReferenceTest : FreeSpec({
             false,
             false,
             valueFactory,
-            0
+            0,
         )
         val typed = TypedReferenceValue(
             "Ljava/lang/StringBuilder;",
             stringBuilderClazz,
             false,
-            false
+            false,
         )
 
         "Then identified.generalize(typed) should be typed" {
@@ -894,7 +882,7 @@ class ParticularReferenceTest : FreeSpec({
             false,
             false,
             valueFactory,
-            0
+            0,
         )
         val unknown = UnknownReferenceValue()
 
@@ -906,6 +894,87 @@ class ParticularReferenceTest : FreeSpec({
         "Then typed.generalize(identified) should be unknown" {
             val generalized = unknown.generalize(identified)
             generalized.shouldBeInstanceOf<UnknownReferenceValue>()
+        }
+    }
+
+    "Null cast" - {
+        val (programClassPool, _) = ClassPoolBuilder.fromSource(
+            JavaSource(
+                "Test.java",
+                """
+                class Test {
+                    public void test(){
+                        Object o = null;
+                        String s = (String) o;
+                    }
+                }
+                """,
+            ),
+            javacArguments = listOf("-g", "-source", "8", "-target", "8"),
+        )
+
+        "Evaluate all code = false" - {
+            val valueFactory: ValueFactory = ParticularValueFactory(ArrayReferenceValueFactory(), ParticularReferenceValueFactory())
+            val invocationUnit = BasicInvocationUnit(valueFactory)
+            val partialEvaluator = PartialEvaluator(
+                valueFactory,
+                invocationUnit,
+                false,
+            )
+
+            val (instructions, variableTable) = PartialEvaluatorUtil.evaluate(
+                "Test",
+                "test",
+                "()V",
+                programClassPool,
+                partialEvaluator,
+            )
+
+            val (instruction, _) = instructions.last()
+            val o = partialEvaluator.getVariablesBefore(instruction).getValue(variableTable["o"]!!)
+            val s = partialEvaluator.getVariablesBefore(instruction).getValue(variableTable["s"]!!)
+
+            "Expected values" {
+                o.isParticular shouldBe true
+                o.referenceValue().value.preciseValue shouldBe null
+                o.referenceValue().type shouldBe null
+
+                s.isParticular shouldBe true
+                s.referenceValue().value.preciseValue shouldBe null
+                s.referenceValue().type shouldBe null
+            }
+        }
+
+        "Evaluate all code = true" - {
+            val valueFactory: ValueFactory = ParticularValueFactory(ArrayReferenceValueFactory(), ParticularReferenceValueFactory())
+            val invocationUnit = BasicInvocationUnit(valueFactory)
+            val partialEvaluator = PartialEvaluator(
+                valueFactory,
+                invocationUnit,
+                true,
+            )
+
+            val (instructions, variableTable) = PartialEvaluatorUtil.evaluate(
+                "Test",
+                "test",
+                "()V",
+                programClassPool,
+                partialEvaluator,
+            )
+
+            val (instruction, _) = instructions.last()
+            val o = partialEvaluator.getVariablesBefore(instruction).getValue(variableTable["o"]!!)
+            val s = partialEvaluator.getVariablesBefore(instruction).getValue(variableTable["s"]!!)
+
+            "Expected values" {
+                o.isParticular shouldBe true
+                o.referenceValue().value.preciseValue shouldBe null
+                o.referenceValue().type shouldBe null
+
+                s.isParticular shouldBe true
+                s.referenceValue().value.preciseValue shouldBe null
+                s.referenceValue().type shouldBe ClassConstants.TYPE_JAVA_LANG_STRING
+            }
         }
     }
 })

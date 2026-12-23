@@ -17,51 +17,40 @@
  */
 package proguard.classfile.visitor;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import proguard.classfile.ClassPool;
-import proguard.util.ArrayUtil;
-
 
 /**
- * This {@link ClassPoolVisitor} delegates all visits to each {@link ClassPoolVisitor}
- * in a given list.
+ * This {@link ClassPoolVisitor} delegates all visits to each {@link ClassPoolVisitor} in a given
+ * list.
  *
  * @author Eric Lafortune
  */
-public class MultiClassPoolVisitor implements ClassPoolVisitor
-{
-    private ClassPoolVisitor[] classPoolVisitors;
-    private int                classPoolVisitorCount;
+public class MultiClassPoolVisitor implements ClassPoolVisitor {
+  private final ArrayList<ClassPoolVisitor> classPoolVisitors;
 
+  public MultiClassPoolVisitor() {
+    this.classPoolVisitors = new ArrayList<>();
+  }
 
-    public MultiClassPoolVisitor()
-    {
-        this.classPoolVisitors = new ClassPoolVisitor[16];
+  public MultiClassPoolVisitor(ClassPoolVisitor... classPoolVisitors) {
+    this.classPoolVisitors = new ArrayList<>(Arrays.asList(classPoolVisitors));
+  }
+
+  public MultiClassPoolVisitor(ArrayList<ClassPoolVisitor> classPoolVisitors) {
+    this.classPoolVisitors = classPoolVisitors;
+  }
+
+  public void addClassPoolVisitor(ClassPoolVisitor classPoolVisitor) {
+    classPoolVisitors.add(classPoolVisitor);
+  }
+
+  // Implementations for ClassPoolVisitor.
+
+  public void visitClassPool(ClassPool classPool) {
+    for (ClassPoolVisitor classPoolVisitor : classPoolVisitors) {
+      classPoolVisitor.visitClassPool(classPool);
     }
-
-
-    public MultiClassPoolVisitor(ClassPoolVisitor... classPoolVisitors)
-    {
-        this.classPoolVisitors     = classPoolVisitors;
-        this.classPoolVisitorCount = classPoolVisitors.length;
-    }
-
-
-    public void addClassPoolVisitor(ClassPoolVisitor classPoolVisitor)
-    {
-        classPoolVisitors =
-            ArrayUtil.add(classPoolVisitors,
-                          classPoolVisitorCount++,
-                          classPoolVisitor);
-    }
-
-
-    // Implementations for ClassPoolVisitor.
-
-    public void visitClassPool(ClassPool classPool)
-    {
-        for (int index = 0; index < classPoolVisitorCount; index++)
-        {
-            classPoolVisitors[index].visitClassPool(classPool);
-        }
-    }
+  }
 }

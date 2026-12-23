@@ -20,7 +20,8 @@ package proguard.analysis
 
 import io.kotest.assertions.throwables.shouldNotThrowAny
 import io.kotest.assertions.throwables.shouldThrow
-import io.kotest.core.spec.style.FreeSpec
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.optional.shouldBeEmpty
 import io.kotest.matchers.shouldBe
 import proguard.analysis.DominatorCalculator.ENTRY_NODE_OFFSET
 import proguard.analysis.DominatorCalculator.EXIT_NODE_OFFSET
@@ -33,10 +34,11 @@ import proguard.classfile.attribute.visitor.AttributeVisitor
 import proguard.classfile.instruction.Instruction
 import proguard.classfile.visitor.ClassVisitor
 import proguard.classfile.visitor.MemberVisitor
+import proguard.exception.ProguardCoreException
 import java.util.BitSet
 import kotlin.streams.asSequence
 
-class DominatorCalculatorTest : FreeSpec({
+class DominatorCalculatorTest : FunSpec({
 
     class NamedClass(val memberName: String) : ProgramClass() {
         private var superNameStr: String? = null
@@ -70,7 +72,7 @@ class DominatorCalculatorTest : FreeSpec({
 
         override fun attributesAccept(
             programClass: ProgramClass?,
-            attributeVisitor: AttributeVisitor?
+            attributeVisitor: AttributeVisitor?,
         ) {
         }
     }
@@ -90,12 +92,15 @@ class DominatorCalculatorTest : FreeSpec({
         return dominatorMap[offset]!!.stream().asSequence().map { it - 2 }.toSet()
     }
 
-    "Simple" {
+    test("Simple") {
         val code = byteArrayOf(
-            Instruction.OP_BIPUSH, 42, // 0  bipush 42
-            Instruction.OP_BIPUSH, 43, // 2  bipush 43
-            Instruction.OP_BIPUSH, 44, // 4  bipush 44
-            Instruction.OP_RETURN //      6  return
+            Instruction.OP_BIPUSH,
+            42, // 0  bipush 42
+            Instruction.OP_BIPUSH,
+            43, // 2  bipush 43
+            Instruction.OP_BIPUSH,
+            44, // 4  bipush 44
+            Instruction.OP_RETURN, //      6  return
         )
         val clazz = NamedClass("Test")
         val method = NamedMember("", "()V")
@@ -129,11 +134,11 @@ class DominatorCalculatorTest : FreeSpec({
             2,
             4,
             6,
-            EXIT_NODE_OFFSET
+            EXIT_NODE_OFFSET,
         )
     }
 
-    "Branch" {
+    test("Branch") {
         val code = byteArrayOf(
             Instruction.OP_BIPUSH, 42, //     0  bipush 42
             Instruction.OP_IFICMPNE, 0, 8, // 2  if_icmpne 10 (+8)
@@ -141,7 +146,7 @@ class DominatorCalculatorTest : FreeSpec({
             Instruction.OP_GOTO, 0, 5, //     7  goto 12 (+5)
             Instruction.OP_BIPUSH, 44, //     10 bipush 44
             Instruction.OP_BIPUSH, 45, //     12 bipush 45
-            Instruction.OP_RETURN //          14 return
+            Instruction.OP_RETURN, //          14 return
         )
         val clazz = NamedClass("Test")
         val method = NamedMember("", "()V")
@@ -182,18 +187,18 @@ class DominatorCalculatorTest : FreeSpec({
             2,
             12,
             14,
-            EXIT_NODE_OFFSET
+            EXIT_NODE_OFFSET,
         )
     }
 
-    "Normal loop" {
+    test("Normal loop") {
         val code = byteArrayOf(
             Instruction.OP_BIPUSH, 42, //                        0  bipush 42
             Instruction.OP_IFICMPNE, 0, 8, //                    2  if_icmpne 10 (+8)
             Instruction.OP_BIPUSH, 43, //                        5  bipush 43
             Instruction.OP_GOTO, 0xff.toByte(), 251.toByte(), // 7  goto 2 (-5)
             Instruction.OP_BIPUSH, 44, //                        10 bipush 44
-            Instruction.OP_RETURN //                             12 return
+            Instruction.OP_RETURN, //                             12 return
         )
         val clazz = NamedClass("Test")
         val method = NamedMember("", "()V")
@@ -233,18 +238,18 @@ class DominatorCalculatorTest : FreeSpec({
             2,
             10,
             12,
-            EXIT_NODE_OFFSET
+            EXIT_NODE_OFFSET,
         )
     }
 
-    "Loop to entrypoint" {
+    test("Loop to entrypoint") {
         val code = byteArrayOf(
             Instruction.OP_BIPUSH, 42, //                        0  bipush 42
             Instruction.OP_IFICMPNE, 0, 8, //                    2  if_icmpne 10 (+8)
             Instruction.OP_BIPUSH, 43, //                        5  bipush 43
             Instruction.OP_GOTO, 0xff.toByte(), 249.toByte(), // 7  goto 0 (-7)
             Instruction.OP_BIPUSH, 44, //                        10 bipush 44
-            Instruction.OP_RETURN //                             12 return
+            Instruction.OP_RETURN, //                             12 return
         )
         val clazz = NamedClass("Test")
         val method = NamedMember("", "()V")
@@ -284,17 +289,17 @@ class DominatorCalculatorTest : FreeSpec({
             2,
             10,
             12,
-            EXIT_NODE_OFFSET
+            EXIT_NODE_OFFSET,
         )
     }
 
-    "Multiple return statements" {
+    test("Multiple return statements") {
         val code = byteArrayOf(
             Instruction.OP_BIPUSH, 42, //     0  bipush 42
             Instruction.OP_IFICMPNE, 0, 6, // 2  if_icmpne 8 (+6)
             Instruction.OP_BIPUSH, 43, //     5  bipush 43
             Instruction.OP_RETURN, //         7  return
-            Instruction.OP_RETURN //          8  return
+            Instruction.OP_RETURN, //          8  return
         )
         val clazz = NamedClass("Test")
         val method = NamedMember("", "()V")
@@ -327,11 +332,11 @@ class DominatorCalculatorTest : FreeSpec({
             ENTRY_NODE_OFFSET,
             0,
             2,
-            EXIT_NODE_OFFSET
+            EXIT_NODE_OFFSET,
         )
     }
 
-    "Switch statement" {
+    test("Switch statement") {
         val code = byteArrayOf(
             Instruction.OP_LOOKUPSWITCH, 0, 0, 0, // 0  lookupswitch:
             0, 0, 0, 41, //                               default (+41)
@@ -345,7 +350,7 @@ class DominatorCalculatorTest : FreeSpec({
             Instruction.OP_GOTO, 0, 7, //            36 goto 43 (+7)
             Instruction.OP_BIPUSH, 42, //            39 bipush 42
             Instruction.OP_BIPUSH, 43, //            41 bipush 43
-            Instruction.OP_RETURN //                 43 return
+            Instruction.OP_RETURN, //                 43 return
         )
         val clazz = NamedClass("Test")
         val method = NamedMember("", "()V")
@@ -378,11 +383,11 @@ class DominatorCalculatorTest : FreeSpec({
             ENTRY_NODE_OFFSET,
             0,
             43,
-            EXIT_NODE_OFFSET
+            EXIT_NODE_OFFSET,
         )
     }
 
-    "Try block at start of code" {
+    test("Try block at start of code") {
         val code = byteArrayOf(
             // try start
             Instruction.OP_BIPUSH, 42, // 0  bipush 42
@@ -393,14 +398,14 @@ class DominatorCalculatorTest : FreeSpec({
             Instruction.OP_BIPUSH, 44, // 7  bipush 44
             Instruction.OP_BIPUSH, 45, // 9  bipush 45
             Instruction.OP_BIPUSH, 46, // 11 bipush 46
-            Instruction.OP_RETURN //      13 return
+            Instruction.OP_RETURN, //      13 return
         )
         val exceptions = arrayOf(ExceptionInfo(0, 4, 7, 1))
         val clazz = NamedClass("Test")
         val method = NamedMember("", "()V")
         val codeAttribute = CodeAttribute(
             0, 1, 0, code.size, code,
-            exceptions.size, exceptions, 0, arrayOf()
+            exceptions.size, exceptions, 0, arrayOf(),
         )
 
         val calculator = DominatorCalculator(false)
@@ -433,7 +438,7 @@ class DominatorCalculatorTest : FreeSpec({
         calculator.getDominators(EXIT_NODE_OFFSET) shouldBe setOf(ENTRY_NODE_OFFSET, 11, 13, EXIT_NODE_OFFSET)
     }
 
-    "Try block partway through code" {
+    test("Try block partway through code") {
         val code = byteArrayOf(
             Instruction.OP_BIPUSH, 42, // 0  bipush 42
             // try start
@@ -444,14 +449,14 @@ class DominatorCalculatorTest : FreeSpec({
             Instruction.OP_BIPUSH, 44, // 7  bipush 44
             Instruction.OP_BIPUSH, 45, // 9  bipush 45
             Instruction.OP_BIPUSH, 46, // 11 bipush 46
-            Instruction.OP_RETURN //      13 return
+            Instruction.OP_RETURN, //      13 return
         )
         val exceptions = arrayOf(ExceptionInfo(2, 4, 7, 1))
         val clazz = NamedClass("Test")
         val method = NamedMember("", "()V")
         val codeAttribute = CodeAttribute(
             0, 1, 0, code.size, code,
-            exceptions.size, exceptions, 0, arrayOf()
+            exceptions.size, exceptions, 0, arrayOf(),
         )
 
         val calculator = DominatorCalculator(false)
@@ -484,7 +489,7 @@ class DominatorCalculatorTest : FreeSpec({
         calculator.getDominators(EXIT_NODE_OFFSET) shouldBe setOf(ENTRY_NODE_OFFSET, 0, 11, 13, EXIT_NODE_OFFSET)
     }
 
-    "Different try blocks pointing to the same handler" {
+    test("Different try blocks pointing to the same handler") {
         // In Java, nested try blocks can compile to multiple exception handlers with a goto between them.
         val code = byteArrayOf(
             // try start
@@ -509,7 +514,7 @@ class DominatorCalculatorTest : FreeSpec({
         val method = NamedMember("", "()V")
         val codeAttribute = CodeAttribute(
             0, 1, 0, code.size, code,
-            exceptions.size, exceptions, 0, arrayOf()
+            exceptions.size, exceptions, 0, arrayOf(),
         )
 
         val calculator = DominatorCalculator(false)
@@ -546,19 +551,19 @@ class DominatorCalculatorTest : FreeSpec({
         calculator.getDominators(EXIT_NODE_OFFSET) shouldBe setOf(ENTRY_NODE_OFFSET, 8, EXIT_NODE_OFFSET)
     }
 
-    "Unknown offsets should not have dominators" {
+    context("Unknown offsets should not have dominators") {
         val code = byteArrayOf(
-            Instruction.OP_BIPUSH, 42, // 0  bipush 42
-            Instruction.OP_BIPUSH, 43, // 2  bipush 43
-            Instruction.OP_BIPUSH, 44, // 4  bipush 44
-            Instruction.OP_RETURN //      6  return
+            Instruction.OP_BIPUSH,
+            42, // 0  bipush 42
+            Instruction.OP_BIPUSH,
+            43, // 2  bipush 43
+            Instruction.OP_BIPUSH,
+            44, // 4  bipush 44
+            Instruction.OP_RETURN, //      6  return
         )
         val clazz = NamedClass("Test")
         val method = NamedMember("", "()V")
         val codeAttribute = CodeAttribute(0, 1, 0, code.size, code)
-
-        val calculator = DominatorCalculator()
-        codeAttribute.accept(clazz, method, calculator)
 
         /*
              ENTRY
@@ -574,21 +579,36 @@ class DominatorCalculatorTest : FreeSpec({
               EXIT
          */
 
-        shouldThrow<IllegalStateException> {
-            calculator.dominates(0, 1)
+        test("Deprecated dominates method should throw an exception on error") {
+            val calculator = DominatorCalculator()
+            codeAttribute.accept(clazz, method, calculator)
+
+            shouldThrow<ProguardCoreException> {
+                calculator.dominates(0, 1)
+            }
+            shouldThrow<ProguardCoreException> {
+                calculator.dominates(0, 3)
+            }
+            shouldThrow<ProguardCoreException> {
+                calculator.dominates(0, 5)
+            }
+            shouldThrow<ProguardCoreException> {
+                calculator.dominates(0, 7)
+            }
         }
-        shouldThrow<IllegalStateException> {
-            calculator.dominates(0, 3)
-        }
-        shouldThrow<IllegalStateException> {
-            calculator.dominates(0, 5)
-        }
-        shouldThrow<IllegalStateException> {
-            calculator.dominates(0, 7)
+
+        test("maybeDominates method should return empty on error") {
+            val calculator = DominatorCalculator()
+            codeAttribute.accept(clazz, method, calculator)
+
+            calculator.maybeDominates(0, 1).shouldBeEmpty()
+            calculator.maybeDominates(0, 3).shouldBeEmpty()
+            calculator.maybeDominates(0, 5).shouldBeEmpty()
+            calculator.maybeDominates(0, 7).shouldBeEmpty()
         }
     }
 
-    "Empty CodeAttribute" - {
+    context("Empty CodeAttribute") {
         val code = byteArrayOf()
         val clazz = NamedClass("Test")
         val method = NamedMember("", "()V")
@@ -596,15 +616,22 @@ class DominatorCalculatorTest : FreeSpec({
 
         val calculator = DominatorCalculator()
 
-        "Analysis does not crash" {
+        test("Analysis does not crash") {
             shouldNotThrowAny {
                 codeAttribute.accept(clazz, method, calculator)
             }
         }
 
-        "All offsets are unknown" {
-            shouldThrow<IllegalStateException> {
-                calculator.dominates(0, 1)
+        context("All offsets are unknown") {
+
+            test("Deprecated dominates method should throw an exception on error") {
+                shouldThrow<ProguardCoreException> {
+                    calculator.dominates(0, 1)
+                }
+            }
+
+            test("maybeDominates method should return empty on error") {
+                calculator.maybeDominates(0, 1).shouldBeEmpty()
             }
         }
     }

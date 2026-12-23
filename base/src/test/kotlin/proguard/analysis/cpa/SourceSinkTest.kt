@@ -4,31 +4,31 @@ import io.kotest.core.spec.style.FreeSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import proguard.analysis.cpa.jvm.domain.taint.JvmInvokeTaintSink
-import proguard.analysis.cpa.jvm.domain.taint.JvmTaintSource
+import proguard.analysis.cpa.jvm.domain.taint.JvmMethodTaintSource
 import proguard.classfile.MethodSignature
 
 class SourceSinkTest : FreeSpec({
     "Taint sources" - {
-        val source1 = JvmTaintSource(
+        val source1 = JvmMethodTaintSource(
             MethodSignature("Test", "source1", "(Ljava/lang/String;II)Ljava/lang/String;"),
             true,
             true,
             setOf(1, 3),
-            setOf("Test.field", "Test.other")
+            setOf("Test.field", "Test.other"),
         )
-        val source1Copy = JvmTaintSource(
+        val source1Copy = JvmMethodTaintSource(
             MethodSignature("Test", "source1", "(Ljava/lang/String;II)Ljava/lang/String;"),
             true,
             true,
             setOf(1, 3),
-            setOf("Test.field", "Test.other")
+            setOf("Test.field", "Test.other"),
         )
-        val source2 = JvmTaintSource(
+        val source2 = JvmMethodTaintSource(
             MethodSignature("Test", "source2", "()Ljava/lang/String;"),
             false,
             true,
             emptySet(),
-            emptySet()
+            emptySet(),
         )
 
         "Should be comparable" {
@@ -47,19 +47,19 @@ class SourceSinkTest : FreeSpec({
             MethodSignature("Test", "sink1", "(Ljava/lang/String;II)V"),
             true,
             setOf(1, 3),
-            setOf("Test.field", "Test.other")
+            setOf("Test.field", "Test.other"),
         )
         val sink1Copy = JvmInvokeTaintSink(
             MethodSignature("Test", "sink1", "(Ljava/lang/String;II)V"),
             true,
             setOf(1, 3),
-            setOf("Test.field", "Test.other")
+            setOf("Test.field", "Test.other"),
         )
         val sink2 = JvmInvokeTaintSink(
             MethodSignature("Test", "sink2", "(Ljava/lang/String;)V"),
             false,
             setOf(1),
-            emptySet()
+            emptySet(),
         )
 
         "Should be comparable" {

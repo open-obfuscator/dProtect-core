@@ -20,99 +20,96 @@ package proguard.analysis.cpa.defaults;
 
 import java.util.Collection;
 import java.util.Collections;
-import java.util.HashMap;
-import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.stream.Collectors;
-import proguard.classfile.Signature;
 import proguard.analysis.cpa.interfaces.AbstractState;
-import proguard.analysis.cpa.interfaces.CfaEdge;
 import proguard.analysis.cpa.interfaces.CfaNode;
 import proguard.analysis.cpa.interfaces.ProgramLocationDependent;
 import proguard.analysis.cpa.interfaces.ReachedSet;
+import proguard.analysis.cpa.jvm.cfa.nodes.JvmCfaNode;
+import proguard.analysis.cpa.jvm.state.JvmAbstractState;
 
 /**
- * This {@link ReachedSet} stores {@link ProgramLocationDependent} {@link AbstractState}s.
- * It assumes the analysis does merge the {@link AbstractState}s belonging to different {@link CfaNode}s and stores them in separate bins.
+ * This {@link ReachedSet} stores {@link ProgramLocationDependent} {@link AbstractState}s. It
+ * assumes the analysis does merge the {@link AbstractState}s belonging to different {@link
+ * CfaNode}s and stores them in separate bins.
  *
- * @author Dmitry Ivanov
+ * @param <StateT> The type of the {@link ProgramLocationDependent} abstract states contained in the
+ *     reached set. Typically, a {@link JvmAbstractState}, but might be a different type of state
+ *     depending on the analysis (e.g., might contain {@link
+ *     proguard.analysis.cpa.jvm.domain.memory.JvmMemoryLocationAbstractState} for taint trace
+ *     analysis).
  */
-public final class ProgramLocationDependentReachedSet<CfaNodeT extends CfaNode<CfaEdgeT, SignatureT>,
-                                                      CfaEdgeT extends CfaEdge<CfaNodeT>,
-                                                      AbstractStateT extends AbstractState & ProgramLocationDependent<CfaNodeT, CfaEdgeT, SignatureT>,
-                                                      SignatureT extends Signature>
-    implements ReachedSet
-{
+public final class ProgramLocationDependentReachedSet<
+        StateT extends AbstractState<StateT> & ProgramLocationDependent>
+    implements ReachedSet<StateT> {
 
-    private Map<CfaNodeT, Set<AbstractStateT>> locationToStates = new HashMap<>();
+  private final Map<JvmCfaNode, Set<StateT>> locationToStates = new LinkedHashMap<>();
 
-    // implementations for ReachedSet
+  // implementations for ReachedSet
 
-    @Override
-    public boolean add(AbstractState abstractState)
-    {
-        AbstractStateT state = (AbstractStateT) abstractState;
-        return locationToStates.computeIfAbsent(state.getProgramLocation(), x -> new HashSet<>()).add(state);
+  @Override
+  public boolean add(StateT abstractState) {
+    return locationToStates
+        .computeIfAbsent(abstractState.getProgramLocation(), x -> new LinkedHashSet<>())
+        .add(abstractState);
+  }
+
+  @Override
+  public boolean addAll(Collection<? extends StateT> abstractStates) {
+    boolean result = false;
+
+    for (StateT state : abstractStates) {
+      result |= add(state);
     }
 
-    @Override
-    public boolean addAll(Collection<? extends AbstractState> abstractStates)
-    {
-        boolean result = false;
+    return result;
+  }
 
-        for (AbstractState state: abstractStates)
-        {
-            result |= add(state);
-        }
+  @Override
+  public boolean remove(StateT abstractState) {
+    JvmCfaNode location = abstractState.getProgramLocation();
+    return locationToStates.containsKey(location)
+        && locationToStates.get(location).remove(abstractState);
+  }
 
-        return result;
+  @Override
+  public boolean removeAll(Collection<? extends StateT> abstractStates) {
+    boolean result = false;
+
+    for (StateT state : abstractStates) {
+      result |= remove(state);
     }
 
-    @Override
-    public boolean remove(AbstractState abstractState)
-    {
-        AbstractStateT state = (AbstractStateT) abstractState;
-        CfaNodeT location = state.getProgramLocation();
-        return locationToStates.containsKey(location) && locationToStates.get(location).remove(state);
-    }
+    return result;
+  }
 
-    @Override
-    public boolean removeAll(Collection<?> abstractStates)
-    {
-        boolean result = false;
+  @Override
+  public Collection<StateT> asCollection() {
+    int initialSize = locationToStates.values().size();
+    return locationToStates.values().stream()
+        .reduce(
+            new LinkedHashSet<>(initialSize),
+            (x, y) -> {
+              x.addAll(y);
+              return x;
+            });
+  }
 
-        for (Object state: abstractStates)
-        {
-            result |= remove((AbstractState) state);
-        }
+  @Override
+  public Collection<StateT> getReached(StateT abstractState) {
+    return getReached((abstractState.getProgramLocation()));
+  }
 
-        return result;
-    }
+  /** Returns a collection of abstract states belonging to the given {@code location}. */
+  public Collection<StateT> getReached(JvmCfaNode location) {
+    return locationToStates.getOrDefault(location, Collections.emptySet());
+  }
 
-    @Override
-    public Collection<AbstractStateT> asCollection()
-    {
-        int initialSize = locationToStates.values().size();
-        return locationToStates.values().stream().reduce(new HashSet<>(initialSize), (x, y) ->
-        {
-            x.addAll(y);
-            return x;
-        });
-    }
-
-    @Override
-    public Collection<? extends AbstractState> getReached(AbstractState abstractState)
-    {
-        return getReached(((AbstractStateT) abstractState).getProgramLocation());
-    }
-
-    /**
-     * Returns a collection of abstract states belonging to the given {@code location}.
-     */
-    public Collection<? extends AbstractState> getReached(CfaNodeT location)
-    {
-        return locationToStates.getOrDefault(location, Collections.emptySet());
-    }
+  @Override
+  public void clear() {
+    locationToStates.clear();
+  }
 }

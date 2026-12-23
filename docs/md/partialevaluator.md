@@ -478,8 +478,8 @@ If the value of `s` is of interest, this can be retrieved using a `ParticularVal
 
     :::java
     ValueFactory            valueFactory     = new ParticularValueFactory(new BasicValueFactory(), 
-                                                                          new ParticularValueFactory.ReferenceValueFactory());
-    ExecutingInvocationUnit invocationUnit   = new ExecutingInvocationUnit(valueFactory);
+                                                                          new ParticularReferenceValueFactory());
+    ExecutingInvocationUnit invocationUnit   = new ExecutingInvocationUnit.Builder().build(valueFactory);
     PartialEvaluator        partialEvaluator = new PartialEvaluator(valueFactory, 
                                                                     invocationUnit, 
                                                                     false);
@@ -507,7 +507,122 @@ Instruction | Stack (before the Instruction) | v0 (before the Instruction) |
 
 The `StringBuilder` is now traced through the method, the value of the reference can be retrieved before and after each location. The value of the reference is printed in this output in the finishing brackets. The notation before the bracket is the notation of a `TypedReference` ([TypedReference](#typed))
 
+### Customization
+
+The `ExecutingInvocationUnit` is designed to be customizable and extensible in its capability to execute different methods. Therefore, it maintains a list of `Executor`s which define how a certain set of methods can be executed. Currently, only the `StringReflectionExecutor` is implemented which supports `String`, `StringBuilder`and `StringBuffer`.
+To customize an `ExecutingInvocationUnit`, use its dedicated `Builder`.
+
+    :::java
+    ExecutingInvocationUnit invocationUnit = new ExecutingInvocationUnit.Builder().useDefaultStringReflectionExecutor(false)
+                                                                                  .addExecutor(new MyExecutor())
+                                                                                  .build(valueFactory);
+
 ### Limitations
 
-- Only `String`, `StringBuilder`, and `StringBuffer` are currently supported.
-- The `ParticularValueFactory` keeps track of one specific value of a reference. If more values would be possible (e.g., due to a branch), the result will be an `UnknownReferenceValue`
+- Only `String`, `StringBuilder`, and `StringBuffer` are currently supported, although custom executors can be implemented.
+- The `ParticularValueFactory` keeps track of one specific value of a reference. If more values would be possible (e.g., due to a branch), the result will be an `UnknownReferenceValue`/`IdentifiedReferenceValue`
+- Independent of the specific `Executor`, `ExecutingInvocationUnit` keeps track of changes to the instance of a method. However, it does not check for changes to reference values in the parameters.
+
+## Lifecycle
+
+```mermaid
+%% [Mermaid Diagramming and charting tool](https://mermaid.js.org/)
+stateDiagram-v2
+    L0: Try
+    state L0 {
+        L1: Evaluate instruction block and branches
+        [*] --> startCodeAttribute
+        startCodeAttribute --> L1
+        state L1 {
+            L2: Evaluate single instruction block
+            [*] --> L2
+            state L2 {
+                L3: For each instruction in block
+                [*] --> startInstructionBlock
+                startInstructionBlock --> L3
+                state L3 {
+                    BR1: Instruction has been seen in this context?
+                    [*] --> BR1
+                    BR1 --> skipInstructionBlock : Yes
+                    skipInstructionBlock --> [*]
+                    BR2: Already evaluated a lot of times?
+                    BR1 --> BR2: No
+                    BR2 --> generalizeInstructionBlock: Yes
+                    generalizeInstructionBlock --> startInstructionEvaluation
+                    BR2 --> startInstructionEvaluation: No
+                    startInstructionEvaluation --> afterInstructionEvaluation
+                    BR3: Branch unit has been called?
+                    afterInstructionEvaluation --> BR3
+                    BR3 --> BR5 : Yes
+                    BR5: #Branch targets > 1?
+                    BR5 --> definitiveBranch: No
+                    BR5 --> registerAlternativeBranch: Yes
+                    registerAlternativeBranch --> registerAlternativeBranch
+                    registerAlternativeBranch --> [*]
+                    definitiveBranch --> BR6
+                    BR6: Instruction was JSR or JSR_W?
+                    BR3 --> BR6 : No
+                    BR_RET: Instruction was RET?
+                    BR6 --> BR_RET
+                    L5: Instruction was subroutine invocation
+                    BR6 --> L5: Yes
+                    state L5 {
+                        [*] --> startSubroutine
+                        recursion1: Evaluate all subroutines
+                        startSubroutine --> recursion1
+                        note left of recursion1: Recursively call back to evaluateInstructionBlockAndExceptionHandlers
+                        recursion1 --> generalizeSubroutine
+                        generalizeSubroutine --> endSubroutine
+                        endSubroutine --> [*]
+                    }
+                    L5 --> [*]
+                    Repeat: Go to next instruction
+                    BR_RET --> Repeat: No
+                    REG_RET: registerSubroutineReturn 
+                    BR_RET --> REG_RET: Yes
+                    REG_RET --> [*]
+
+                }
+                L3 --> instructionBlockDone
+                instructionBlockDone --> [*]
+            }
+            L6: For each generated instructionBlock on generated stack
+            L2 --> L6
+            state L6 {
+              evaluateSingleInstructionBlock --> pop
+              pop --> startBranchCodeBlockEvaluation
+              startBranchCodeBlockEvaluation --> evaluateSingleInstructionBlock
+            }
+            L6 --> [*]
+        }
+        L1 --> startExceptionHandlingForBlock
+        L7: For each exception handler registered on code attribute
+      startExceptionHandlingForBlock --> L7
+        state L7 {
+            BR7: Exception handler evaluation is needed?
+            [*] --> BR7
+            BR7 --> registerExceptionHandler: Yes
+            BR7 --> registerUnusedExceptionHandler: No
+            nextExceptionHandler: Go to next exception handler
+            registerExceptionHandler --> evaluateInstructionBlockAndBranches
+            evaluateInstructionBlockAndBranches --> nextExceptionHandler
+            registerUnusedExceptionHandler --> nextExceptionHandler
+        }
+        L7 --> evaluationResults
+        evaluationResults --> [*]
+    }
+    catch: Did catch?
+    L0 --> catch
+    catch -->  [*]: No
+    catch --> registerException: Yes
+  registerException --> [*]
+```
+
+The lifecycle can be tracked by providing a `PartialEvaluatorStateTracker` to the partial evaluator through its builder.
+For example, when you want to get a JSON debug output regarding the evaluations made by the partial evaluator, you can do so by:
+
+    :::java
+    JsonPrinter tracker = new JsonPrinter();
+    PartialEvaluator partialEvaluator = PartialEvaluator.Builder.create().setStateTracker(tracker).build()
+
+

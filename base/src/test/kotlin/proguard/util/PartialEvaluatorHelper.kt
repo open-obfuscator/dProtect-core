@@ -22,11 +22,11 @@ import proguard.evaluation.value.ValueFactory
 class PartialEvaluatorHelper {
     companion object {
 
-        fun evaluateMethod(className: String, methodName: String, methodDescriptor: String, programClassPool: ClassPool): HashMap<Int, MethodWithStack> {
+        fun evaluateMethod(className: String, methodName: String, methodDescriptor: String, programClassPool: ClassPool, libraryClassPool: ClassPool, arrayReferenceValueFactory: ValueFactory = ArrayReferenceValueFactory()): HashMap<Int, MethodWithStack> {
             val clazz = programClassPool.getClass(className) as ProgramClass
 
-            val valueFactory: ValueFactory = ParticularValueFactory(ArrayReferenceValueFactory(), ParticularReferenceValueFactory())
-            val invocationUnit = ExecutingInvocationUnit.Builder().build(valueFactory)
+            val valueFactory: ValueFactory = ParticularValueFactory(arrayReferenceValueFactory, ParticularReferenceValueFactory())
+            val invocationUnit = ExecutingInvocationUnit.Builder(programClassPool, libraryClassPool).build(valueFactory)
             val partialEvaluator = PartialEvaluator(valueFactory, invocationUnit, true)
 
             val codeAttribute = visitMethod(clazz, partialEvaluator, methodName, methodDescriptor)
@@ -49,7 +49,6 @@ class PartialEvaluatorHelper {
         }
 
         fun collectInvocationsWithStack(clazz: ProgramClass, partialEvaluator: PartialEvaluator, codeAttribute: CodeAttribute): HashMap<Int, MethodWithStack> {
-
             val ret = HashMap<Int, MethodWithStack>()
 
             var offset = 0
@@ -92,7 +91,7 @@ class PartialEvaluatorHelper {
                     println(
                         "\t" + s.javaClass.simpleName +
                             "\t" + (if (s is ParticularReferenceValue) s.type else "") +
-                            "\t" + (if (s is ParticularReferenceValue) s.value()?.toString() else "")
+                            "\t" + (if (s is ParticularReferenceValue) s.value()?.toString() else ""),
                     )
                 }
             }
@@ -102,5 +101,5 @@ class PartialEvaluatorHelper {
 
 data class MethodWithStack(
     var methodSignature: String,
-    var stack: ArrayList<Value> = ArrayList()
+    var stack: ArrayList<Value> = ArrayList(),
 )

@@ -17,6 +17,7 @@
  */
 package proguard.classfile.constant.visitor;
 
+import java.util.concurrent.atomic.AtomicInteger;
 import proguard.classfile.*;
 import proguard.classfile.constant.Constant;
 import proguard.util.Counter;
@@ -26,28 +27,21 @@ import proguard.util.Counter;
  *
  * @author Eric Lafortune
  */
-public class ConstantCounter
-implements   ConstantVisitor,
-             Counter
-{
-    private int count;
+public class ConstantCounter implements ConstantVisitor, Counter {
+  private final AtomicInteger count = new AtomicInteger(0);
 
+  // Implementations for Counter.
 
-    // Implementations for Counter.
+  /** Returns the number of class members that has been visited so far. */
+  @Override
+  public int getCount() {
+    return count.get();
+  }
 
-    /**
-     * Returns the number of class members that has been visited so far.
-     */
-    public int getCount()
-    {
-        return count;
-    }
+  // Implementations for ConstantVisitor.
 
-
-    // Implementations for ConstantVisitor.
-
-    public void visitAnyConstant(Clazz clazz, Constant constant)
-    {
-        count++;
-    }
+  @Override
+  public void visitAnyConstant(Clazz clazz, Constant constant) {
+    count.getAndIncrement();
+  }
 }

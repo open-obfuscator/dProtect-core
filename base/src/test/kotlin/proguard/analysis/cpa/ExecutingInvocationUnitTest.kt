@@ -1,5 +1,6 @@
 package proguard.analysis.cpa
 
+import io.kotest.assertions.throwables.shouldNotThrow
 import io.kotest.core.spec.style.FreeSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
@@ -7,15 +8,17 @@ import io.kotest.matchers.types.shouldBeInstanceOf
 import io.kotest.matchers.types.shouldNotBeInstanceOf
 import proguard.classfile.ClassConstants.TYPE_JAVA_LANG_STRING
 import proguard.classfile.ClassConstants.TYPE_JAVA_LANG_STRING_BUILDER
-import proguard.classfile.ProgramClass
-import proguard.classfile.ProgramMethod
+import proguard.classfile.ClassPool
 import proguard.classfile.attribute.visitor.AllAttributeVisitor
 import proguard.classfile.util.ClassUtil
 import proguard.classfile.visitor.AllMethodVisitor
 import proguard.evaluation.ExecutingInvocationUnit
 import proguard.evaluation.PartialEvaluator
 import proguard.evaluation.ParticularReferenceValueFactory
+import proguard.evaluation.executor.MethodExecutionInfo
+import proguard.evaluation.executor.StringReflectionExecutor
 import proguard.evaluation.value.BasicValueFactory.UNKNOWN_VALUE
+import proguard.evaluation.value.DetailedArrayValueFactory
 import proguard.evaluation.value.IdentifiedReferenceValue
 import proguard.evaluation.value.ParticularReferenceValue
 import proguard.evaluation.value.ParticularValueFactory
@@ -24,75 +27,106 @@ import proguard.evaluation.value.TypedReferenceValue
 import proguard.evaluation.value.UnknownIntegerValue
 import proguard.evaluation.value.UnknownReferenceValue
 import proguard.evaluation.value.Value
+import proguard.evaluation.value.`object`.AnalyzedObjectFactory
 import proguard.testutils.ClassPoolBuilder
 import proguard.testutils.ClassPoolBuilder.Companion.libraryClassPool
 import proguard.testutils.JavaSource
+import proguard.testutils.PartialEvaluatorUtil
 import proguard.testutils.findMethod
 
 private val javaLangString = libraryClassPool.getClass("java/lang/String")
 private val javaLangStringBuilder = libraryClassPool.getClass("java/lang/StringBuilder")
-private val valueFactory = ParticularValueFactory(ParticularReferenceValueFactory())
-private val invocationUnit = ExecutingInvocationUnit.Builder().build(valueFactory)
+private val valueFactory = ParticularValueFactory(DetailedArrayValueFactory(ParticularReferenceValueFactory()), ParticularReferenceValueFactory())
+private val stringExecutor = StringReflectionExecutor(libraryClassPool)
+private val invocationUnit = ExecutingInvocationUnit.Builder(ClassPool(), libraryClassPool).build(valueFactory)
 private fun Int.toValue(): Value =
-    valueFactory.createIntegerValue(this.toInt())
+    valueFactory.createIntegerValue(this)
 
 private fun Any?.toValue(id: Int? = null): Value = when (this) {
     null -> valueFactory.createReferenceValueNull()
     else -> when (id) {
-        null -> valueFactory.createReferenceValue(libraryClassPool.getClass(ClassUtil.internalClassName(this.javaClass.canonicalName)), this)
+        null -> valueFactory.createReferenceValue(
+            libraryClassPool.getClass(ClassUtil.internalClassName(this.javaClass.canonicalName)),
+            AnalyzedObjectFactory.create(
+                this,
+                ClassUtil.internalTypeFromClassName(ClassUtil.internalClassName(this.javaClass.canonicalName)),
+                libraryClassPool.getClass(ClassUtil.internalClassName(this.javaClass.canonicalName)),
+            ),
+        )
         else -> valueFactory.createReferenceValueForId(
-            ClassUtil.internalTypeFromClassName(ClassUtil.internalClassName(this.javaClass.canonicalName)),
             libraryClassPool.getClass(ClassUtil.internalClassName(this.javaClass.canonicalName)),
             true,
             true,
             id,
-            this
+            AnalyzedObjectFactory.create(
+                this,
+                ClassUtil.internalTypeFromClassName(ClassUtil.internalClassName(this.javaClass.canonicalName)),
+                libraryClassPool.getClass(ClassUtil.internalClassName(this.javaClass.canonicalName)),
+            ),
         )
     }
 }
-private fun UnknownString(): ReferenceValue =
-    valueFactory.createReferenceValue("Ljava/lang/String;", javaLangString, false, false)
 
-private val callingClass = ProgramClass()
-private val callingMethod = ProgramMethod()
-private val callingOffset = 0
+private fun stringLength(string: Value): MethodExecutionInfo {
+    return MethodExecutionInfo(ClassPool(), libraryClassPool, javaLangString, javaLangString.findMethod("length"), null, string)
+}
+
+private fun stringConcat(string1: Value, string2: Value): MethodExecutionInfo {
+    return MethodExecutionInfo(ClassPool(), libraryClassPool, javaLangString, javaLangString.findMethod("concat"), null, string1, string2)
+}
+
+private fun stringBuilderAppend(stringBuilder: Value, string: Value): MethodExecutionInfo {
+    return MethodExecutionInfo(ClassPool(), libraryClassPool, javaLangStringBuilder, javaLangStringBuilder.findMethod("append"), null, stringBuilder, string)
+}
+
+private fun stringBuilderToString(stringBuilder: Value): MethodExecutionInfo {
+    return MethodExecutionInfo(ClassPool(), libraryClassPool, javaLangStringBuilder, javaLangStringBuilder.findMethod("toString"), null, stringBuilder)
+}
+
+private fun stringBuilderLength(stringBuilder: Value): MethodExecutionInfo {
+    return MethodExecutionInfo(ClassPool(), libraryClassPool, javaLangStringBuilder, javaLangStringBuilder.findMethod("length"), null, stringBuilder)
+}
+
+private fun stringBuilderSubstring(stringBuilder: Value, length: Value): MethodExecutionInfo {
+    return MethodExecutionInfo(ClassPool(), libraryClassPool, javaLangStringBuilder, javaLangStringBuilder.findMethod("substring", "(I)Ljava/lang/String;"), null, stringBuilder, length)
+}
+
+private fun unknownString(): ReferenceValue =
+    valueFactory.createReferenceValue("Ljava/lang/String;", javaLangString, false, false)
 
 class ExecutingInvocationUnitTest : FreeSpec({
     "String method tests" - {
-        val length = javaLangString.findMethod("length")
-        val concat = javaLangString.findMethod("concat")
         "Unknown reference String length" {
-            invocationUnit.executeMethod(callingClass, callingMethod, callingOffset, javaLangString, length, UnknownReferenceValue()) shouldBe UnknownIntegerValue()
-            invocationUnit.executeMethod(callingClass, callingMethod, callingOffset, javaLangString, length, UnknownString()) shouldBe UnknownIntegerValue()
+            invocationUnit.executeMethod(stringExecutor, stringLength(UnknownReferenceValue())).returnValue shouldBe UnknownIntegerValue()
         }
 
         "Unknown String length" {
-            invocationUnit.executeMethod(callingClass, callingMethod, callingOffset, javaLangString, length, UNKNOWN_VALUE) shouldBe UnknownIntegerValue()
-            invocationUnit.executeMethod(callingClass, callingMethod, callingOffset, javaLangString, length, UnknownString()) shouldBe UnknownIntegerValue()
+            invocationUnit.executeMethod(stringExecutor, stringLength(unknownString())).returnValue shouldBe UnknownIntegerValue()
         }
 
         "Particular string length" {
-            invocationUnit.executeMethod(callingClass, callingMethod, callingOffset, javaLangString, length, "Hello".toValue()) shouldBe 5.toValue()
+            invocationUnit.executeMethod(stringExecutor, stringLength("Hello".toValue())).returnValue shouldBe 5.toValue()
         }
 
         "Concat Hello with World" {
-            val result = invocationUnit.executeMethod(callingClass, callingMethod, callingOffset, javaLangString, concat, "Hello".toValue(), " World".toValue())
+            val result = invocationUnit.executeMethod(stringExecutor, stringConcat("Hello".toValue(), " World".toValue())).returnValue
             result.shouldBeInstanceOf<ParticularReferenceValue>()
-            result.referenceValue().value() shouldBe "Hello World"
+            result.referenceValue().value.preciseValue shouldBe "Hello World"
         }
 
         "Concat Hello with unknown string" {
-            val result = invocationUnit.executeMethod(callingClass, callingMethod, callingOffset, javaLangString, concat, "Hello".toValue(), UnknownString())
+            val result = invocationUnit.executeMethod(stringExecutor, stringConcat("Hello".toValue(), unknownString())).returnValue
             result.shouldBeInstanceOf<TypedReferenceValue>()
             result.shouldNotBeInstanceOf<ParticularReferenceValue>()
             result.internalType() shouldBe TYPE_JAVA_LANG_STRING
         }
 
         "Static valueOf(I)" {
-            val result = invocationUnit.executeMethod(callingClass, callingMethod, callingOffset, javaLangString, javaLangString.findMethod("valueOf", "(I)Ljava/lang/String;"), 1.toValue())
+            val valueOf = MethodExecutionInfo(ClassPool(), libraryClassPool, javaLangString, javaLangString.findMethod("valueOf", "(I)Ljava/lang/String;"), null, 1.toValue())
+            val result = invocationUnit.executeMethod(stringExecutor, valueOf).returnValue
             result.shouldBeInstanceOf<ParticularReferenceValue>()
             result.internalType() shouldBe TYPE_JAVA_LANG_STRING
-            result.value() shouldBe "1"
+            result.value.preciseValue shouldBe "1"
         }
     }
 
@@ -100,39 +134,38 @@ class ExecutingInvocationUnitTest : FreeSpec({
 
         "StringBuilder multiple appends to same ID" {
             val stringBuilder = StringBuilder().toValue() as ParticularReferenceValue
-            val result = invocationUnit.executeMethod(callingClass, callingMethod, callingOffset, javaLangStringBuilder, javaLangStringBuilder.findMethod("append"), stringBuilder, "Hello".toValue())
+            val result = invocationUnit.executeMethod(stringExecutor, stringBuilderAppend(stringBuilder, "Hello".toValue())).returnValue
 
             result.shouldBeInstanceOf<ParticularReferenceValue>()
             result.id shouldBe stringBuilder.id
-            result.value().toString() shouldBe "Hello"
+            result.value.preciseValue.toString() shouldBe "Hello"
 
-            val result2 = invocationUnit.executeMethod(callingClass, callingMethod, callingOffset, javaLangStringBuilder, javaLangStringBuilder.findMethod("append"), result.value().toValue(stringBuilder.id as Int), " World".toValue())
+            val result2 = invocationUnit.executeMethod(stringExecutor, stringBuilderAppend(result.value.preciseValue.toValue(stringBuilder.id as Int), " World".toValue())).returnValue
             result2.shouldBeInstanceOf<ParticularReferenceValue>()
             result2.internalType() shouldBe TYPE_JAVA_LANG_STRING_BUILDER
             result2.id shouldBe stringBuilder.id
 
-            val result3 = invocationUnit.executeMethod(callingClass, callingMethod, callingOffset, javaLangStringBuilder, javaLangStringBuilder.findMethod("toString"), result2.value().toValue(stringBuilder.id as Int))
+            val result3 = invocationUnit.executeMethod(stringExecutor, stringBuilderToString(result2.value.preciseValue.toValue(stringBuilder.id as Int))).returnValue
             result3.shouldBeInstanceOf<ParticularReferenceValue>()
             result3.id shouldNotBe stringBuilder.id
-            result3.value().shouldBeInstanceOf<String>()
-            result3.value() shouldBe "Hello World"
+            result3.value.preciseValue.shouldBeInstanceOf<String>()
+            result3.value.preciseValue shouldBe "Hello World"
         }
 
-        "StringBuilder with unknown instance calling append" {
+        "StringBuilder with non particular instance calling append" {
             val stringBuilder = valueFactory.createReferenceValue(TYPE_JAVA_LANG_STRING_BUILDER, javaLangStringBuilder, false, false) as IdentifiedReferenceValue
-            val result = invocationUnit.executeMethod(callingClass, callingMethod, callingOffset, javaLangStringBuilder, javaLangStringBuilder.findMethod("append"), stringBuilder, "Hello".toValue())
+            val result = invocationUnit.executeMethod(stringExecutor, stringBuilderAppend(stringBuilder, "Hello".toValue())).returnValue
 
             result.shouldNotBeInstanceOf<ParticularReferenceValue>()
             result.shouldBeInstanceOf<IdentifiedReferenceValue>()
             result.internalType() shouldBe TYPE_JAVA_LANG_STRING_BUILDER
             // The same ID should be returned
             result.id shouldBe stringBuilder.id
-            result.value() shouldBe null
         }
 
         "StringBuilder with unknown instance calling length" {
             val stringBuilder = valueFactory.createReferenceValue(TYPE_JAVA_LANG_STRING_BUILDER, javaLangStringBuilder, false, false) as IdentifiedReferenceValue
-            val result = invocationUnit.executeMethod(callingClass, callingMethod, callingOffset, javaLangStringBuilder, javaLangStringBuilder.findMethod("length"), stringBuilder, "Hello".toValue())
+            val result = invocationUnit.executeMethod(stringExecutor, stringBuilderLength(stringBuilder)).returnValue
 
             result.shouldNotBeInstanceOf<ParticularReferenceValue>()
             result.shouldBeInstanceOf<UnknownIntegerValue>()
@@ -141,19 +174,18 @@ class ExecutingInvocationUnitTest : FreeSpec({
 
         "StringBuilder with unknown instance calling substring" {
             val stringBuilder = valueFactory.createReferenceValue(TYPE_JAVA_LANG_STRING_BUILDER, javaLangStringBuilder, false, false) as IdentifiedReferenceValue
-            val result = invocationUnit.executeMethod(callingClass, callingMethod, callingOffset, javaLangStringBuilder, javaLangStringBuilder.findMethod("substring"), stringBuilder, 1.toValue())
+            val result = invocationUnit.executeMethod(stringExecutor, stringBuilderSubstring(stringBuilder, 1.toValue())).returnValue
 
             result.shouldNotBeInstanceOf<ParticularReferenceValue>()
             result.shouldBeInstanceOf<IdentifiedReferenceValue>()
             result.internalType() shouldBe TYPE_JAVA_LANG_STRING
             // The same ID should be not returned
             result.id shouldNotBe stringBuilder.id
-            result.value() shouldBe null
         }
 
         "StringBuilder with unknown parameter" {
             val stringBuilder = StringBuilder().toValue() as ParticularReferenceValue
-            val result = invocationUnit.executeMethod(callingClass, callingMethod, callingOffset, javaLangStringBuilder, javaLangStringBuilder.findMethod("append"), stringBuilder, UNKNOWN_VALUE)
+            val result = invocationUnit.executeMethod(stringExecutor, stringBuilderAppend(stringBuilder, UNKNOWN_VALUE)).returnValue
 
             result.shouldBeInstanceOf<IdentifiedReferenceValue>()
             result.id shouldBe stringBuilder.id
@@ -172,9 +204,9 @@ class ExecutingInvocationUnitTest : FreeSpec({
                         return String.valueOf(1);       
                     }
                 }
-                """.trimIndent()
+                """.trimIndent(),
             ),
-            javacArguments = listOf("-source", "8", "-target", "8")
+            javacArguments = listOf("-source", "8", "-target", "8"),
         )
 
         val partialEvaluator = PartialEvaluator(valueFactory, invocationUnit, true)
@@ -182,6 +214,71 @@ class ExecutingInvocationUnitTest : FreeSpec({
         programClassPool.classAccept("Test", AllMethodVisitor(AllAttributeVisitor(partialEvaluator)))
         val stackTop = partialEvaluator.getStackAfter(1).getTop(0)
         stackTop.shouldBeInstanceOf<ParticularReferenceValue>()
-        stackTop.value() shouldBe "1"
+        stackTop.value.preciseValue shouldBe "1"
+    }
+
+    "Test String static method join and format" - {
+        val (programClassPool, _) = ClassPoolBuilder.fromSource(
+            JavaSource(
+                "Test.java",
+                """
+                    public class Test {
+                        public void test() {
+                            String a = String.join(", ", new String[] {"Hello", "World!"});
+                            String b = String.join("", "Foo", "Bar");
+                            
+                            String c = String.format("Hello, %s!", "World");
+                        }
+                    }
+                """.trimIndent(),
+            ),
+            javacArguments = listOf("-g", "-source", "8", "-target", "8"),
+        )
+
+        val partialEvaluator = PartialEvaluator(valueFactory, invocationUnit, false)
+
+        val (instructions, variableTable) = PartialEvaluatorUtil.evaluate(
+            "Test",
+            "test",
+            "()V",
+            programClassPool,
+            partialEvaluator,
+        )
+
+        val (instruction, _) = instructions.last()
+
+        "Test String static method join" {
+            with(partialEvaluator.getVariablesBefore(instruction).getValue(variableTable["a"]!!)) {
+                shouldBeInstanceOf<ParticularReferenceValue>()
+                internalType() shouldBe TYPE_JAVA_LANG_STRING
+                value.preciseValue shouldBe "Hello, World!"
+            }
+
+            with(partialEvaluator.getVariablesBefore(instruction).getValue(variableTable["b"]!!)) {
+                shouldBeInstanceOf<ParticularReferenceValue>()
+                internalType() shouldBe TYPE_JAVA_LANG_STRING
+                value.preciseValue shouldBe "FooBar"
+            }
+        }
+
+        "Test String static method format" {
+            with(partialEvaluator.getVariablesBefore(instruction).getValue(variableTable["c"]!!)) {
+                shouldBeInstanceOf<ParticularReferenceValue>()
+                internalType() shouldBe TYPE_JAVA_LANG_STRING
+                value.preciseValue shouldBe "Hello, World!"
+            }
+        }
+    }
+
+    "Check resilience against incorrect instance types" - {
+        val stringBufferClazz = libraryClassPool.getClass("java/lang/StringBuffer")
+        val stringBuilderValue = valueFactory.createReferenceValue(TYPE_JAVA_LANG_STRING_BUILDER, javaLangStringBuilder, false, false) as IdentifiedReferenceValue
+        val executionInfo = MethodExecutionInfo(ClassPool(), libraryClassPool, stringBufferClazz, stringBufferClazz.findMethod("toString"), null, stringBuilderValue)
+
+        "No class cast exception for incorrect instance type" {
+            shouldNotThrow<ClassCastException> {
+                invocationUnit.executeMethod(stringExecutor, executionInfo)
+            }
+        }
     }
 })

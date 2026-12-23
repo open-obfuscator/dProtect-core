@@ -1,105 +1,112 @@
 plugins {
-    id 'distribution'
-    id 'io.github.gradle-nexus.publish-plugin'
-    id 'signing'
-    id "org.jetbrains.kotlin.jvm" version "$kotlinVersion" apply false
-    id 'com.adarshr.test-logger' version '3.0.0' apply false
-    id 'de.jansauer.printcoverage' version '2.0.0' apply false
-    id "org.sonarqube" version "3.4.0.2513"
-    id "io.freefair.aggregate-javadoc" version "6.5.0.3"
-    id "org.jlleitschuh.gradle.ktlint" version "10.3.0" apply false
+	id 'distribution'
+	id 'signing'
+	alias(libs.plugins.spotless)
+	alias(libs.plugins.nexus.publish)
+	alias(libs.plugins.test.logger) apply false
+	alias(libs.plugins.sonarqube)
+	alias(libs.plugins.aggregate.javadoc)
 }
 
-allprojects {
-    group = 're.obfuscator'
-    version = dprotectCoreVersion
+apply from: 'formattedSources.gradle'
 
-    repositories {
-        mavenCentral()
-        google()
-    }
-
-    pluginManager.withPlugin('java') {
-        java {
-            toolchain {
-                languageVersion.set(JavaLanguageVersion.of(8))
-            }
-            withJavadocJar()
-            withSourcesJar()
-        }
-
-        javadoc {
-            options.addStringOption('Xdoclint:none', '-quiet')
-        }
-    }
-
-    tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).all {
-        kotlinOptions {
-            jvmTarget = '1.8'
-            freeCompilerArgs = ["-opt-in=kotlin.RequiresOptIn"]
-        }
-    }
+spotless {
+	java {
+		target(formatExtension("java"))
+		targetExclude("*/src/test/**")
+		importOrder()
+		googleJavaFormat()
+		endWithNewline()
+		toggleOffOn('formatter:off', 'formatter:on')
+	}
+	kotlin {
+		target(formatExtension("kt"))
+		ktlint()
+		endWithNewline()
+		toggleOffOn('formatter:off', 'formatter:on')
+	}
+	groovyGradle {
+		target("*/*.gradle")
+		greclipse()
+		endWithNewline()
+		toggleOffOn('formatter:off', 'formatter:on')
+	}
 }
 
-aggregateJavadoc {
-    title          = 'ProGuardCORE'
-    destinationDir = file('docs/md/api')
-    options.addStringOption('Xdoclint:none', '-quiet')
+configurations {
+	distLibs {
+		canBeConsumed = false
+		canBeResolved = true
+	}
 }
 
-task buildDocumentation(type: Exec) {
-    dependsOn aggregateJavadoc
-    inputs.dir 'docs/md'
-    inputs.file 'docs/mkdocs.yml'
-    outputs.dir 'docs/html'
-    executable 'sh'
-    args '-c', "docker run --volume $rootDir/docs:/docs --rm squidfunk/mkdocs-material:5.2.2 build"
+dependencies {
+	javadoc project(':proguard-core')
+	javadoc project(':proguard-core-android')
+
+	distLibs project(path: ':proguard-core', configuration: 'jarDistribution')
+}
+
+javadoc {
+	title          = 'ProGuardCORE'
+	destinationDir = file('docs/md/api')
+	options.addStringOption('Xdoclint:none', '-quiet')
+}
+
+def buildDocumentation = tasks.register("buildDocumentation", Exec) {
+	dependsOn javadoc
+	inputs.dir 'docs/md'
+	inputs.file 'docs/mkdocs.yml'
+	outputs.dir 'docs/html'
+	executable 'sh'
+	args '-c', "docker run --volume $rootDir/docs:/docs --rm squidfunk/mkdocs-material:9.1.19 build"
 }
 
 clean {
-    delete aggregateJavadoc.outputs
-    //delete buildDocumentation.outputs
+	delete javadoc.outputs
+	//delete buildDocumentation.outputs
 }
 
 distributions {
-    main {
-        distributionBaseName.set('dprotect-core')
-        contents {
-            into('lib') {
-                from tasks.getByPath(":dprotect-core:jar").outputs
-            }
-            into('docs') {
-                from('docs/md') {
-                    includeEmptyDirs = false
-                    include '**/*.md'
-                }
-            }
-            from(rootDir) {
-                include 'examples/'
-                exclude 'examples/build'
-                exclude 'examples/.gradle'
-                exclude 'examples/.idea'
-                include 'LICENSE'
-            }
-        }
-    }
+	main {
+		distributionBaseName.set('proguard-core')
+		contents {
+			into('lib') {
+				from(configurations.distLibs)
+			}
+			into('docs') {
+				from('docs/md') {
+					includeEmptyDirs = false
+					include '**/*.md'
+				}
+			}
+			from(rootDir) {
+				include 'examples/'
+				exclude 'examples/build'
+				exclude 'examples/.gradle'
+				exclude 'examples/.idea'
+				include 'LICENSE'
+			}
+		}
+	}
 }
 
 distTar {
-    compression = Compression.GZIP
-    archiveExtension.set('tar.gz')
-    dependsOn('aggregateJavadoc')
+	compression = Compression.GZIP
+	archiveExtension.set('tar.gz')
+	dependsOn('javadoc')
 }
 
 distZip {
-    dependsOn('aggregateJavadoc')
+	dependsOn('javadoc')
 }
 
 nexusPublishing {
-    repositories {
-        sonatype {
-            username = findProperty('PROGUARD_STAGING_USERNAME')
-            password = findProperty('PROGUARD_STAGING_PASSWORD')
-        }
-    }
+	repositories {
+		sonatype {
+			nexusUrl = uri("https://ossrh-staging-api.central.sonatype.com/service/local/")
+			username = findProperty('PROGUARD_STAGING_USERNAME')
+			password = findProperty('PROGUARD_STAGING_PASSWORD')
+		}
+	}
 }

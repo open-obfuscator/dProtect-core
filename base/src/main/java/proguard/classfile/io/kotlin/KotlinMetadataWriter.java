@@ -17,10 +17,56 @@
  */
 package proguard.classfile.io.kotlin;
 
-import kotlinx.metadata.*;
-import kotlinx.metadata.jvm.JvmFieldSignature;
-import kotlinx.metadata.jvm.JvmMethodSignature;
-import kotlinx.metadata.jvm.*;
+import static java.util.stream.Collectors.joining;
+import static proguard.classfile.kotlin.KotlinConstants.METADATA_KIND_CLASS;
+import static proguard.classfile.kotlin.KotlinConstants.METADATA_KIND_FILE_FACADE;
+import static proguard.classfile.kotlin.KotlinConstants.METADATA_KIND_MULTI_FILE_CLASS_FACADE;
+import static proguard.classfile.kotlin.KotlinConstants.METADATA_KIND_MULTI_FILE_CLASS_PART;
+import static proguard.classfile.kotlin.KotlinConstants.METADATA_KIND_SYNTHETIC_CLASS;
+import static proguard.classfile.kotlin.KotlinConstants.TYPE_KOTLIN_METADATA;
+
+import java.util.Arrays;
+import java.util.function.BiConsumer;
+import kotlin.Metadata;
+import kotlin.metadata.Attributes;
+import kotlin.metadata.ClassKind;
+import kotlin.metadata.KmClass;
+import kotlin.metadata.KmClassifier;
+import kotlin.metadata.KmConstantValue;
+import kotlin.metadata.KmConstructor;
+import kotlin.metadata.KmContract;
+import kotlin.metadata.KmDeclarationContainer;
+import kotlin.metadata.KmEffect;
+import kotlin.metadata.KmEffectExpression;
+import kotlin.metadata.KmEffectInvocationKind;
+import kotlin.metadata.KmEffectType;
+import kotlin.metadata.KmEnumEntry;
+import kotlin.metadata.KmFlexibleTypeUpperBound;
+import kotlin.metadata.KmFunction;
+import kotlin.metadata.KmLambda;
+import kotlin.metadata.KmPackage;
+import kotlin.metadata.KmProperty;
+import kotlin.metadata.KmPropertyAccessorAttributes;
+import kotlin.metadata.KmType;
+import kotlin.metadata.KmTypeAlias;
+import kotlin.metadata.KmTypeParameter;
+import kotlin.metadata.KmTypeProjection;
+import kotlin.metadata.KmValueParameter;
+import kotlin.metadata.KmVariance;
+import kotlin.metadata.KmVersion;
+import kotlin.metadata.KmVersionRequirement;
+import kotlin.metadata.KmVersionRequirementLevel;
+import kotlin.metadata.KmVersionRequirementVersionKind;
+import kotlin.metadata.MemberKind;
+import kotlin.metadata.Modality;
+import kotlin.metadata.Visibility;
+import kotlin.metadata.jvm.JvmAttributes;
+import kotlin.metadata.jvm.JvmExtensionsKt;
+import kotlin.metadata.jvm.JvmFieldSignature;
+import kotlin.metadata.jvm.JvmMetadataUtil;
+import kotlin.metadata.jvm.JvmMetadataVersion;
+import kotlin.metadata.jvm.JvmMethodSignature;
+import kotlin.metadata.jvm.KotlinClassMetadata;
 import proguard.classfile.Clazz;
 import proguard.classfile.FieldSignature;
 import proguard.classfile.MethodSignature;
@@ -39,1828 +85,1929 @@ import proguard.classfile.attribute.visitor.AllAttributeVisitor;
 import proguard.classfile.attribute.visitor.AttributeNameFilter;
 import proguard.classfile.editor.ConstantPoolEditor;
 import proguard.classfile.editor.ConstantPoolShrinker;
-import proguard.classfile.kotlin.*;
-import proguard.classfile.kotlin.flags.*;
-import proguard.classfile.kotlin.visitor.*;
+import proguard.classfile.kotlin.KotlinClassKindMetadata;
+import proguard.classfile.kotlin.KotlinConstants;
+import proguard.classfile.kotlin.KotlinConstructorMetadata;
+import proguard.classfile.kotlin.KotlinContractMetadata;
+import proguard.classfile.kotlin.KotlinDeclarationContainerMetadata;
+import proguard.classfile.kotlin.KotlinEffectExpressionMetadata;
+import proguard.classfile.kotlin.KotlinEffectMetadata;
+import proguard.classfile.kotlin.KotlinEnumEntryMetadata;
+import proguard.classfile.kotlin.KotlinFileFacadeKindMetadata;
+import proguard.classfile.kotlin.KotlinFunctionMetadata;
+import proguard.classfile.kotlin.KotlinMetadata;
+import proguard.classfile.kotlin.KotlinMetadataVersion;
+import proguard.classfile.kotlin.KotlinMultiFileFacadeKindMetadata;
+import proguard.classfile.kotlin.KotlinMultiFilePartKindMetadata;
+import proguard.classfile.kotlin.KotlinPropertyMetadata;
+import proguard.classfile.kotlin.KotlinSyntheticClassKindMetadata;
+import proguard.classfile.kotlin.KotlinTypeAliasMetadata;
+import proguard.classfile.kotlin.KotlinTypeMetadata;
+import proguard.classfile.kotlin.KotlinTypeParameterMetadata;
+import proguard.classfile.kotlin.KotlinTypeVariance;
+import proguard.classfile.kotlin.KotlinValueParameterMetadata;
+import proguard.classfile.kotlin.KotlinVersionRequirementMetadata;
+import proguard.classfile.kotlin.flags.KotlinClassFlags;
+import proguard.classfile.kotlin.flags.KotlinConstructorFlags;
+import proguard.classfile.kotlin.flags.KotlinFunctionFlags;
+import proguard.classfile.kotlin.flags.KotlinModalityFlags;
+import proguard.classfile.kotlin.flags.KotlinPropertyFlags;
+import proguard.classfile.kotlin.flags.KotlinValueParameterFlags;
+import proguard.classfile.kotlin.flags.KotlinVisibilityFlags;
+import proguard.classfile.kotlin.visitor.KotlinConstructorVisitor;
+import proguard.classfile.kotlin.visitor.KotlinContractVisitor;
+import proguard.classfile.kotlin.visitor.KotlinEffectExprVisitor;
+import proguard.classfile.kotlin.visitor.KotlinEffectVisitor;
+import proguard.classfile.kotlin.visitor.KotlinFunctionVisitor;
+import proguard.classfile.kotlin.visitor.KotlinMetadataVisitor;
+import proguard.classfile.kotlin.visitor.KotlinPropertyVisitor;
+import proguard.classfile.kotlin.visitor.KotlinTypeAliasVisitor;
+import proguard.classfile.kotlin.visitor.KotlinTypeParameterVisitor;
+import proguard.classfile.kotlin.visitor.KotlinTypeVisitor;
+import proguard.classfile.kotlin.visitor.KotlinValueParameterVisitor;
+import proguard.classfile.kotlin.visitor.KotlinVersionRequirementVisitor;
 import proguard.classfile.util.WarningPrinter;
 import proguard.classfile.util.kotlin.AnnotationConstructor;
-import proguard.classfile.util.kotlin.KotlinMetadataInitializer.MetadataType;
+import proguard.classfile.util.kotlin.KotlinMetadataType;
 import proguard.classfile.visitor.ClassVisitor;
 
-import java.util.*;
-import java.util.function.BiConsumer;
-
-import static java.util.stream.Collectors.joining;
-import static kotlinx.metadata.FlagsKt.flagsOf;
-import static kotlinx.metadata.jvm.KotlinClassHeader.COMPATIBLE_METADATA_VERSION;
-import static proguard.classfile.kotlin.KotlinConstants.*;
-
 /**
- * This class visitor writes the information stored in a Clazz's kotlinMetadata field
- * to a @kotlin/Metadata annotation on the class.
+ * This class visitor writes the information stored in a Clazz's kotlinMetadata field to
+ * a @kotlin/Metadata annotation on the class.
  */
 public class KotlinMetadataWriter
-implements ClassVisitor,
-           KotlinMetadataVisitor,
+    implements ClassVisitor, KotlinMetadataVisitor, ElementValueVisitor {
+  private final ClassVisitor extraClassVisitor;
 
-           // Implementation interfaces.
-           ElementValueVisitor
-{
-    private final ClassVisitor extraClassVisitor;
+  private int metadataKind;
+  private int[] metadataVersion;
+  private String[] data1;
+  private String[] data2;
+  private int extraInt;
+  private String extraString;
+  private String packageName;
 
-    private int      k;
-    private int[]    mv;
-    private String[] d1;
-    private String[] d2;
-    private int      xi;
-    private String   xs;
-    private String   pn;
+  private ConstantPoolEditor constantPoolEditor;
+  private final ConstantPoolShrinker constantPoolShrinker = new ConstantPoolShrinker();
 
-    private ConstantPoolEditor constantPoolEditor;
+  private KotlinMetadataType currentType;
 
-    private static ConstantPoolShrinker constantPoolShrinker = new ConstantPoolShrinker();
+  private final BiConsumer<Clazz, String> errorHandler;
 
-    private MetadataType currentType;
+  public static final KotlinMetadataVersion HIGHEST_ALLOWED_TO_WRITE =
+      new KotlinMetadataVersion(JvmMetadataVersion.HIGHEST_ALLOWED_TO_WRITE.toIntArray());
 
-    private final BiConsumer<Clazz, String> errorHandler;
+  public static final KotlinMetadataVersion LATEST_STABLE_SUPPORTED =
+      new KotlinMetadataVersion(JvmMetadataVersion.LATEST_STABLE_SUPPORTED.toIntArray());
 
-    private static final KotlinMetadataVersion COMPATIBLE_VERSION = new KotlinMetadataVersion(COMPATIBLE_METADATA_VERSION);
-    private KotlinMetadataVersion version;
+  private KotlinMetadataVersion version;
 
-    @Deprecated
-    public KotlinMetadataWriter(WarningPrinter warningPrinter)
-    {
-        this(warningPrinter, null);
+  /**
+   * @deprecated Use {@link KotlinMetadataWriter#KotlinMetadataWriter(BiConsumer)} instead.
+   */
+  @Deprecated
+  public KotlinMetadataWriter(WarningPrinter warningPrinter) {
+    this(warningPrinter, null);
+  }
+
+  /**
+   * @deprecated Use {@link KotlinMetadataWriter#KotlinMetadataWriter(BiConsumer, ClassVisitor)}
+   *     instead.
+   */
+  @Deprecated
+  public KotlinMetadataWriter(WarningPrinter warningPrinter, ClassVisitor extraClassVisitor) {
+    this((clazz, message) -> warningPrinter.print(clazz.getName(), message), extraClassVisitor);
+  }
+
+  public KotlinMetadataWriter(BiConsumer<Clazz, String> errorHandler) {
+    this(errorHandler, null);
+  }
+
+  public KotlinMetadataWriter(
+      BiConsumer<Clazz, String> errorHandler, ClassVisitor extraClassVisitor) {
+    this.errorHandler = errorHandler;
+    this.extraClassVisitor = extraClassVisitor;
+  }
+
+  // Implementations for ClassVisitor.
+
+  @Override
+  public void visitAnyClass(Clazz clazz) {
+    clazz.kotlinMetadataAccept(this);
+  }
+
+  // Implementations for KotlinMetadataVisitor.
+
+  @Override
+  public void visitAnyKotlinMetadata(Clazz clazz, KotlinMetadata kotlinMetadata) {
+    // Set the metadata version we want to write.
+    KotlinMetadataVersion originalVersion = new KotlinMetadataVersion(kotlinMetadata.mv);
+
+    version = originalVersion.canBeWritten() ? originalVersion : LATEST_STABLE_SUPPORTED;
+
+    switch (kotlinMetadata.k) {
+      case METADATA_KIND_CLASS:
+        kotlinMetadata.accept(clazz, new KotlinClassConstructor());
+        break;
+      case METADATA_KIND_FILE_FACADE:
+        kotlinMetadata.accept(clazz, new KotlinFileFacadeConstructor());
+        break;
+      case METADATA_KIND_SYNTHETIC_CLASS:
+        kotlinMetadata.accept(clazz, new KotlinSyntheticClassConstructor());
+        break;
+      case METADATA_KIND_MULTI_FILE_CLASS_FACADE:
+        kotlinMetadata.accept(clazz, new KotlinMultiFileFacadeConstructor());
+        break;
+      case METADATA_KIND_MULTI_FILE_CLASS_PART:
+        kotlinMetadata.accept(clazz, new KotlinMultiFilePartConstructor());
+        break;
+      default:
     }
 
-    @Deprecated
-    public KotlinMetadataWriter(WarningPrinter warningPrinter, ClassVisitor extraClassVisitor)
-    {
-        this((clazz, message) -> warningPrinter.print(clazz.getName(), message), extraClassVisitor);
+    // Pass the new data to the .read() method as a sanity check.
+    Metadata metadata =
+        JvmMetadataUtil.Metadata(
+            metadataKind, metadataVersion, data1, data2, extraString, packageName, extraInt);
+    try {
+      KotlinClassMetadata.readStrict(metadata);
+    } catch (IllegalArgumentException e) {
+      String versionString =
+          metadataVersion == null
+              ? "unknown"
+              : Arrays.stream(metadataVersion).mapToObj(Integer::toString).collect(joining("."));
+      errorHandler.accept(
+          clazz,
+          "Encountered corrupt Kotlin metadata in class "
+              + clazz.getName()
+              + " (version "
+              + versionString
+              + ")"
+              + ". Not processing the metadata for this class.");
+      return;
     }
 
-    public KotlinMetadataWriter(BiConsumer<Clazz, String> errorHandler)
-    {
-        this(errorHandler, null);
+    constantPoolEditor = new ConstantPoolEditor((ProgramClass) clazz);
+
+    try {
+      clazz.accept(
+          new AllAttributeVisitor(
+              new AttributeNameFilter(
+                  Attribute.RUNTIME_VISIBLE_ANNOTATIONS,
+                  new AllAnnotationVisitor(
+                      new AnnotationTypeFilter(
+                          TYPE_KOTLIN_METADATA, new AllElementValueVisitor(this))))));
+    } catch (IllegalArgumentException e) {
+      // It's possible that an exception is thrown by the MetadataType.valueOf calls if
+      // the kotlin.Metadata class was accidentally obfuscated.
+      errorHandler.accept(
+          clazz,
+          "Invalid Kotlin metadata annotation for "
+              + clazz.getName()
+              + " (invalid Kotlin metadata field names)."
+              + " Not writing the metadata for this class.");
     }
 
-    public KotlinMetadataWriter(BiConsumer<Clazz, String> errorHandler, ClassVisitor extraClassVisitor)
-    {
-        this.errorHandler      = errorHandler;
-        this.extraClassVisitor = extraClassVisitor;
+    // Clean up dangling Strings from the original metadata.
+    clazz.accept(constantPoolShrinker);
+
+    if (extraClassVisitor != null) {
+      clazz.accept(extraClassVisitor);
+    }
+  }
+
+  // Implementations for ElementValueVisitor.
+
+  @Override
+  public void visitConstantElementValue(
+      Clazz clazz, Annotation annotation, ConstantElementValue constantElementValue) {
+    this.currentType = KotlinMetadataType.valueOf(constantElementValue.getMethodName(clazz));
+
+    switch (currentType) {
+      case k:
+        constantElementValue.u2constantValueIndex =
+            constantPoolEditor.addIntegerConstant(metadataKind);
+        break;
+      case xi:
+        constantElementValue.u2constantValueIndex = constantPoolEditor.addIntegerConstant(extraInt);
+        break;
+      case xs:
+        constantElementValue.u2constantValueIndex = constantPoolEditor.addUtf8Constant(extraString);
+        break;
+      case pn:
+        constantElementValue.u2constantValueIndex = constantPoolEditor.addUtf8Constant(packageName);
+        break;
+      default: // Not a constantElementValue. Covered in visitArrayElementValue.
+    }
+  }
+
+  @Override
+  public void visitArrayElementValue(
+      Clazz clazz, Annotation annotation, ArrayElementValue arrayElementValue) {
+    this.currentType = KotlinMetadataType.valueOf(arrayElementValue.getMethodName(clazz));
+
+    switch (currentType) {
+      case mv:
+        arrayElementValue.u2elementValuesCount = metadataVersion.length;
+        ElementValue[] newMvElementValues = new ElementValue[metadataVersion.length];
+        for (int k = 0; k < metadataVersion.length; k++) {
+          newMvElementValues[k] =
+              new ConstantElementValue(
+                  'I', 0, constantPoolEditor.addIntegerConstant(metadataVersion[k]));
+        }
+        arrayElementValue.elementValues = newMvElementValues;
+        break;
+      case d1:
+        arrayElementValue.u2elementValuesCount = data1.length;
+        ElementValue[] newD1ElementValues = new ElementValue[data1.length];
+        for (int k = 0; k < data1.length; k++) {
+          newD1ElementValues[k] =
+              new ConstantElementValue('s', 0, constantPoolEditor.addUtf8Constant(data1[k]));
+        }
+        arrayElementValue.elementValues = newD1ElementValues;
+        break;
+      case d2:
+        arrayElementValue.u2elementValuesCount = data2.length;
+        ElementValue[] newD2ElementValues = new ElementValue[data2.length];
+        for (int k = 0; k < data2.length; k++) {
+          newD2ElementValues[k] =
+              new ConstantElementValue('s', 0, constantPoolEditor.addUtf8Constant(data2[k]));
+        }
+        arrayElementValue.elementValues = newD2ElementValues;
+        break;
+      default: // Not an arrayElementValue. Covered in visitConstantElementValue.
+    }
+  }
+
+  // Helper classes.
+
+  private static class ContractConstructor implements KotlinContractVisitor {
+    private KmFunction kmFunction;
+
+    ContractConstructor(KmFunction kmFunction) {
+      this.kmFunction = kmFunction;
+    }
+
+    // Implementations for KotlinContractVisitor.
+    @Override
+    public void visitContract(
+        Clazz clazz,
+        KotlinMetadata kotlinMetadata,
+        KotlinFunctionMetadata kotlinFunctionMetadata,
+        KotlinContractMetadata kotlinContractMetadata) {
+      KmContract kmContract = new KmContract();
+
+      kotlinContractMetadata.effectsAccept(
+          clazz, kotlinMetadata, kotlinFunctionMetadata, new EffectConstructor(kmContract));
+      kmFunction.setContract(kmContract);
+    }
+  }
+
+  private static class EffectConstructor implements KotlinEffectVisitor {
+    private KmContract kmContract;
+
+    private EffectConstructor(KmContract kmContract) {
+      this.kmContract = kmContract;
+    }
+
+    // Implementations for KotlinEffectVisitor.
+    @Override
+    public void visitEffect(
+        Clazz clazz,
+        KotlinMetadata kotlinMetadata,
+        KotlinFunctionMetadata kotlinFunctionMetadata,
+        KotlinContractMetadata kotlinContractMetadata,
+        KotlinEffectMetadata kotlinEffectMetadata) {
+      KmEffectType effectType;
+      switch (kotlinEffectMetadata.effectType) {
+        case CALLS:
+          effectType = KmEffectType.CALLS;
+          break;
+        case RETURNS_CONSTANT:
+          effectType = KmEffectType.RETURNS_CONSTANT;
+          break;
+        case RETURNS_NOT_NULL:
+          effectType = KmEffectType.RETURNS_NOT_NULL;
+          break;
+        default:
+          throw new UnsupportedOperationException(
+              "Encountered unknown enum value for KotlinEffectType.");
+      }
+
+      KmEffectInvocationKind effectInvocationKind = null;
+      if (kotlinEffectMetadata.invocationKind != null) {
+        switch (kotlinEffectMetadata.invocationKind) {
+          case AT_MOST_ONCE:
+            effectInvocationKind = KmEffectInvocationKind.AT_MOST_ONCE;
+            break;
+          case EXACTLY_ONCE:
+            effectInvocationKind = KmEffectInvocationKind.EXACTLY_ONCE;
+            break;
+          case AT_LEAST_ONCE:
+            effectInvocationKind = KmEffectInvocationKind.AT_LEAST_ONCE;
+            break;
+          default:
+            throw new UnsupportedOperationException(
+                "Encountered unknown enum value for KmEffectInvocationKind.");
+        }
+      }
+
+      KmEffect kmEffect = new KmEffect(effectType, effectInvocationKind);
+
+      kotlinEffectMetadata.conclusionOfConditionalEffectAccept(
+          clazz, new EffectExprConstructor(kmEffect));
+
+      kotlinEffectMetadata.constructorArgumentAccept(clazz, new EffectExprConstructor(kmEffect));
+
+      kmContract.getEffects().add(kmEffect);
+    }
+  }
+
+  private static class EffectExprConstructor implements KotlinEffectExprVisitor {
+    private KmEffectExpression kmEffectExpression;
+    private KmEffect kmEffect;
+
+    private EffectExprConstructor(KmEffect kmEffect) {
+      this.kmEffect = kmEffect;
+    }
+
+    private KmEffectExpression nestedKmEffectExpression;
+
+    private EffectExprConstructor(KmEffectExpression nestedKmEffectExpression) {
+      this.nestedKmEffectExpression = nestedKmEffectExpression;
+    }
+
+    // Implementations for KotlinEffectExprVisitor.
+    @Override
+    public void visitAnyEffectExpression(
+        Clazz clazz,
+        KotlinEffectMetadata kotlinEffectMetadata,
+        KotlinEffectExpressionMetadata kotlinEffectExpressionMetadata) {
+      kmEffectExpression.setParameterIndex(kotlinEffectExpressionMetadata.parameterIndex);
+
+      Attributes.setNegated(kmEffectExpression, kotlinEffectExpressionMetadata.flags.isNegated);
+      Attributes.setNullCheckPredicate(
+          kmEffectExpression, kotlinEffectExpressionMetadata.flags.isNullCheckPredicate);
+
+      if (kotlinEffectExpressionMetadata.hasConstantValue) {
+        kmEffectExpression.setConstantValue(
+            new KmConstantValue(kotlinEffectExpressionMetadata.constantValue));
+      }
+
+      kotlinEffectExpressionMetadata.andRightHandSideAccept(
+          clazz, kotlinEffectMetadata, new EffectExprConstructor(kmEffectExpression));
+      kotlinEffectExpressionMetadata.orRightHandSideAccept(
+          clazz, kotlinEffectMetadata, new EffectExprConstructor(kmEffectExpression));
+
+      kotlinEffectExpressionMetadata.typeOfIsAccept(clazz, new TypeConstructor(kmEffectExpression));
     }
 
     @Override
-    public void visitAnyClass(Clazz clazz)
-    {
-        clazz.kotlinMetadataAccept(this);
+    public void visitAndRHSExpression(
+        Clazz clazz,
+        KotlinEffectMetadata kotlinEffectMetadata,
+        KotlinEffectExpressionMetadata lhs,
+        KotlinEffectExpressionMetadata rhs) {
+      kmEffectExpression = new KmEffectExpression();
+      visitAnyEffectExpression(clazz, kotlinEffectMetadata, rhs);
+      nestedKmEffectExpression.getAndArguments().addAll(kmEffectExpression.getAndArguments());
     }
 
+    @Override
+    public void visitOrRHSExpression(
+        Clazz clazz,
+        KotlinEffectMetadata kotlinEffectMetadata,
+        KotlinEffectExpressionMetadata lhs,
+        KotlinEffectExpressionMetadata rhs) {
+      kmEffectExpression = new KmEffectExpression();
+      visitAnyEffectExpression(clazz, kotlinEffectMetadata, rhs);
+      nestedKmEffectExpression.getOrArguments().addAll(kmEffectExpression.getOrArguments());
+    }
 
+    @Override
+    public void visitConstructorArgExpression(
+        Clazz clazz,
+        KotlinEffectMetadata kotlinEffectMetadata,
+        KotlinEffectExpressionMetadata kotlinEffectExpressionMetadata) {
+      kmEffectExpression = new KmEffectExpression();
+      visitAnyEffectExpression(clazz, kotlinEffectMetadata, kotlinEffectExpressionMetadata);
+      kmEffect.getConstructorArguments().add(kmEffectExpression);
+    }
+
+    @Override
+    public void visitConclusionExpression(
+        Clazz clazz,
+        KotlinEffectMetadata kotlinEffectMetadata,
+        KotlinEffectExpressionMetadata kotlinEffectExpressionMetadata) {
+      kmEffectExpression = new KmEffectExpression();
+      visitAnyEffectExpression(clazz, kotlinEffectMetadata, kotlinEffectExpressionMetadata);
+      kmEffect.setConclusion(kmEffectExpression);
+    }
+  }
+
+  private static class KotlinDeclarationContainerConstructor
+      implements KotlinPropertyVisitor, KotlinFunctionVisitor, KotlinTypeAliasVisitor {
+    KmDeclarationContainer kmDeclarationContainer;
+    KmProperty kmProperty;
+
+    KotlinDeclarationContainerConstructor(KmDeclarationContainer kmDeclarationContainer) {
+      this.kmDeclarationContainer = kmDeclarationContainer;
+    }
+
+    // Simplifications for KotlinPropertyVisitor.
+    @Override
+    public void visitAnyProperty(
+        Clazz clazz,
+        KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
+        KotlinPropertyMetadata kotlinPropertyMetadata) {
+      kotlinPropertyMetadata.typeAccept(
+          clazz, kotlinDeclarationContainerMetadata, new TypeConstructor(kmProperty));
+      kotlinPropertyMetadata.receiverTypeAccept(
+          clazz, kotlinDeclarationContainerMetadata, new TypeConstructor(kmProperty));
+      kotlinPropertyMetadata.contextReceiverTypesAccept(
+          clazz, kotlinDeclarationContainerMetadata, new TypeConstructor(kmProperty));
+      kotlinPropertyMetadata.contextParameterValuesAccept(
+          clazz, kotlinDeclarationContainerMetadata, new ValueParameterConstructor(kmProperty));
+      kotlinPropertyMetadata.setterParameterAccept(
+          clazz, kotlinDeclarationContainerMetadata, new ValueParameterConstructor(kmProperty));
+      kotlinPropertyMetadata.typeParametersAccept(
+          clazz, kotlinDeclarationContainerMetadata, new TypeParameterConstructor(kmProperty));
+      kotlinPropertyMetadata.versionRequirementAccept(
+          clazz, kotlinDeclarationContainerMetadata, new VersionRequirementConstructor(kmProperty));
+
+      JvmAttributes.setMovedFromInterfaceCompanion(
+          kmProperty, kotlinPropertyMetadata.flags.isMovedFromInterfaceCompanion);
+      JvmExtensionsKt.setGetterSignature(
+          kmProperty, convertMethodSignature(kotlinPropertyMetadata.getterMetadata.signature));
+      if (kotlinPropertyMetadata.setterMetadata != null) {
+        JvmExtensionsKt.setSetterSignature(
+            kmProperty, convertMethodSignature(kotlinPropertyMetadata.setterMetadata.signature));
+      }
+      JvmExtensionsKt.setFieldSignature(
+          kmProperty, convertFieldSignature(kotlinPropertyMetadata.backingFieldSignature));
+
+      if (kotlinPropertyMetadata.syntheticMethodForAnnotations != null) {
+        JvmExtensionsKt.setSyntheticMethodForAnnotations(
+            kmProperty,
+            convertMethodSignature(kotlinPropertyMetadata.syntheticMethodForAnnotations));
+      }
+
+      if (kotlinPropertyMetadata.syntheticMethodForDelegate != null) {
+        JvmExtensionsKt.setSyntheticMethodForDelegate(
+            kmProperty, convertMethodSignature(kotlinPropertyMetadata.syntheticMethodForDelegate));
+      }
+    }
+
+    @Override
+    public void visitProperty(
+        Clazz clazz,
+        KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
+        KotlinPropertyMetadata kotlinPropertyMetadata) {
+      kmProperty = convertProperty(clazz, kotlinPropertyMetadata);
+
+      visitAnyProperty(clazz, kotlinDeclarationContainerMetadata, kotlinPropertyMetadata);
+      kmDeclarationContainer.getProperties().add(kmProperty);
+    }
+
+    @Override
+    public void visitDelegatedProperty(
+        Clazz clazz,
+        KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
+        KotlinPropertyMetadata kotlinPropertyMetadata) {
+      kmProperty = convertProperty(clazz, kotlinPropertyMetadata);
+      visitAnyProperty(clazz, kotlinDeclarationContainerMetadata, kotlinPropertyMetadata);
+      kmDeclarationContainer.getProperties().add(kmProperty);
+    }
+
+    // Simplifications for KotlinFunctionVisitor.
+    @Override
+    public void visitAnyFunction(
+        Clazz clazz,
+        KotlinMetadata kotlinMetadata,
+        KotlinFunctionMetadata kotlinFunctionMetadata) {}
+
+    @Override
+    public void visitFunction(
+        Clazz clazz,
+        KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
+        KotlinFunctionMetadata kotlinFunctionMetadata) {
+
+      KmFunction kmFunction = convertFunction(clazz, kotlinFunctionMetadata);
+
+      kotlinFunctionMetadata.valueParametersAccept(
+          clazz, kotlinDeclarationContainerMetadata, new ValueParameterConstructor(kmFunction));
+      kotlinFunctionMetadata.returnTypeAccept(
+          clazz, kotlinDeclarationContainerMetadata, new TypeConstructor(kmFunction));
+      kotlinFunctionMetadata.receiverTypeAccept(
+          clazz, kotlinDeclarationContainerMetadata, new TypeConstructor(kmFunction));
+      kotlinFunctionMetadata.contextReceiverTypesAccept(
+          clazz, kotlinDeclarationContainerMetadata, new TypeConstructor(kmFunction));
+      kotlinFunctionMetadata.contextParameterValuesAccept(
+          clazz, kotlinDeclarationContainerMetadata, new ValueParameterConstructor(kmFunction));
+      kotlinFunctionMetadata.typeParametersAccept(
+          clazz, kotlinDeclarationContainerMetadata, new TypeParameterConstructor(kmFunction));
+      kotlinFunctionMetadata.versionRequirementAccept(
+          clazz, kotlinDeclarationContainerMetadata, new VersionRequirementConstructor(kmFunction));
+      kotlinFunctionMetadata.contractsAccept(
+          clazz, kotlinDeclarationContainerMetadata, new ContractConstructor(kmFunction));
+
+      JvmExtensionsKt.setSignature(
+          kmFunction, convertMethodSignature(kotlinFunctionMetadata.jvmSignature));
+
+      if (kotlinFunctionMetadata.lambdaClassOriginName != null) {
+        JvmExtensionsKt.setLambdaClassOriginName(
+            kmFunction, kotlinFunctionMetadata.lambdaClassOriginName);
+      }
+
+      kmDeclarationContainer.getFunctions().add(kmFunction);
+    }
+
+    // Implementations for KotlinTypeAliasVisitor
+    @Override
+    public void visitTypeAlias(
+        Clazz clazz,
+        KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
+        KotlinTypeAliasMetadata kotlinTypeAliasMetadata) {
+      KmTypeAlias kmTypeAlias = convertTypeAlias(kotlinTypeAliasMetadata);
+
+      kotlinTypeAliasMetadata.typeParametersAccept(
+          clazz, kotlinDeclarationContainerMetadata, new TypeParameterConstructor(kmTypeAlias));
+      kotlinTypeAliasMetadata.underlyingTypeAccept(
+          clazz, kotlinDeclarationContainerMetadata, new TypeConstructor(kmTypeAlias));
+      kotlinTypeAliasMetadata.expandedTypeAccept(
+          clazz, kotlinDeclarationContainerMetadata, new TypeConstructor(kmTypeAlias));
+      kotlinTypeAliasMetadata.versionRequirementAccept(
+          clazz,
+          kotlinDeclarationContainerMetadata,
+          new VersionRequirementConstructor(kmTypeAlias));
+      kotlinTypeAliasMetadata.annotationsAccept(
+          clazz,
+          new AnnotationConstructor(
+              kmAnnotation -> kmTypeAlias.getAnnotations().add(kmAnnotation)));
+
+      kmDeclarationContainer.getTypeAliases().add(kmTypeAlias);
+    }
+
+    // Implementations for KotlinMetadataVisitor.
+    public void visitAnyKotlinMetadata(Clazz clazz, KotlinMetadata kotlinMetadata) {}
+
+    // Helper methods.
+    private static KmTypeAlias convertTypeAlias(KotlinTypeAliasMetadata kotlinTypeAliasMetadata) {
+      KmTypeAlias kmTypeAlias = new KmTypeAlias(kotlinTypeAliasMetadata.name);
+
+      Attributes.setVisibility(
+          kmTypeAlias, convertVisibilityFlags(kotlinTypeAliasMetadata.flags.visibility));
+      Attributes.setHasAnnotations(kmTypeAlias, kotlinTypeAliasMetadata.flags.hasAnnotations);
+      return kmTypeAlias;
+    }
+
+    private static JvmFieldSignature convertFieldSignature(FieldSignature fieldSignature) {
+      if (fieldSignature == null) {
+        return null;
+      }
+
+      return new JvmFieldSignature(fieldSignature.memberName, fieldSignature.descriptor);
+    }
+  }
+
+  /**
+   * This utility class constructs the protobuf (d1 and d2 arrays) for Kotlin class (k == 1)
+   * metadata.
+   */
+  private class KotlinClassConstructor extends KotlinDeclarationContainerConstructor
+      implements KotlinMetadataVisitor, KotlinConstructorVisitor {
+    KmClass kmClass;
+
+    KotlinClassConstructor() {
+      this(new KmClass());
+    }
+
+    private KotlinClassConstructor(KmClass kmClass) {
+      super(kmClass);
+      this.kmClass = kmClass;
+    }
 
     // Implementations for KotlinMetadataVisitor.
     @Override
-    public void visitAnyKotlinMetadata(Clazz clazz, KotlinMetadata kotlinMetadata)
-    {
-        // Set the metadata version we want to write.
-        KotlinMetadataVersion originalVersion = new KotlinMetadataVersion(kotlinMetadata.mv);
-        if (originalVersion.canBeWritten())
-        {
-            version = originalVersion;
-        }
-        else
-        {
-            version = COMPATIBLE_VERSION;
-        }
+    public void visitKotlinClassMetadata(
+        Clazz clazz, KotlinClassKindMetadata kotlinClassKindMetadata) {
+      convertClassFlags(kmClass, kotlinClassKindMetadata.flags);
+      kmClass.setName(kotlinClassKindMetadata.className.replace('$', '.'));
 
-        switch (kotlinMetadata.k)
-        {
-            case METADATA_KIND_CLASS:
-                kotlinMetadata.accept(clazz, new KotlinClassConstructor());           break;
-            case METADATA_KIND_FILE_FACADE:
-                kotlinMetadata.accept(clazz, new KotlinFileFacadeConstructor());      break;
-            case METADATA_KIND_SYNTHETIC_CLASS:
-                kotlinMetadata.accept(clazz, new KotlinSyntheticClassConstructor());  break;
-            case METADATA_KIND_MULTI_FILE_CLASS_FACADE:
-                kotlinMetadata.accept(clazz, new KotlinMultiFileFacadeConstructor()); break;
-            case METADATA_KIND_MULTI_FILE_CLASS_PART:
-                kotlinMetadata.accept(clazz, new KotlinMultiFilePartConstructor());   break;
-        }
+      if (kotlinClassKindMetadata.companionObjectName != null) {
+        kmClass.setCompanionObject(kotlinClassKindMetadata.companionObjectName);
+      }
 
-        // Pass the new data to the .read() method as a sanity check.
-        KotlinClassMetadata md = KotlinClassMetadata.read(new KotlinClassHeader(k, mv, d1, d2, xs, pn, xi));
-        if (md == null)
-        {
-            String version = mv == null ? "unknown" : Arrays.stream(mv).mapToObj(Integer::toString).collect(joining("."));
-            errorHandler.accept(clazz,
-                                "Encountered corrupt Kotlin metadata in class " +
-                                clazz.getName() + " (version " + version + ")" +
-                                ". Not processing the metadata for this class.");
-            return;
-        }
+      kotlinClassKindMetadata.propertiesAccept(clazz, this);
+      kotlinClassKindMetadata.functionsAccept(clazz, this);
+      kotlinClassKindMetadata.typeAliasesAccept(clazz, this);
 
-        this.constantPoolEditor = new ConstantPoolEditor((ProgramClass) clazz);
+      for (KotlinEnumEntryMetadata enumEntryMetadata : kotlinClassKindMetadata.enumEntries) {
+        KmEnumEntry kmEnumEntry = new KmEnumEntry(enumEntryMetadata.name);
+        enumEntryMetadata.annotationsAccept(
+            clazz,
+            new AnnotationConstructor(
+                kmAnnotation -> kmEnumEntry.getAnnotations().add(kmAnnotation)));
+        kmClass.getKmEnumEntries().add(kmEnumEntry);
+      }
 
-        try
-        {
-            clazz.accept(new AllAttributeVisitor(
-                         new AttributeNameFilter(Attribute.RUNTIME_VISIBLE_ANNOTATIONS,
-                         new AllAnnotationVisitor(
-                         new AnnotationTypeFilter(TYPE_KOTLIN_METADATA,
-                                                  new AllElementValueVisitor(this))))));
-        }
-        catch (IllegalArgumentException e)
-        {
-            // It's possible that an exception is thrown by the MetadataType.valueOf calls if
-            // the kotlin.Metadata class was accidentally obfuscated.
-            errorHandler.accept(clazz, "Invalid Kotlin metadata annotation for " +
-                                        clazz.getName() +
-                                        " (invalid Kotlin metadata field names)." +
-                                        " Not writing the metadata for this class.");
-        }
+      for (String nestedClass : kotlinClassKindMetadata.nestedClassNames) {
+        kmClass.getNestedClasses().add(nestedClass);
+      }
 
-        // Clean up dangling Strings from the original metadata.
-        clazz.accept(constantPoolShrinker);
+      for (String sealedSubClass : kotlinClassKindMetadata.sealedSubclassNames) {
+        kmClass.getSealedSubclasses().add(sealedSubClass.replace('$', '.'));
+      }
 
-        if (extraClassVisitor != null)
-        {
-            clazz.accept(extraClassVisitor);
-        }
+      kotlinClassKindMetadata.constructorsAccept(clazz, this);
+      kotlinClassKindMetadata.superTypesAccept(clazz, new TypeConstructor(kmClass));
+      kotlinClassKindMetadata.typeParametersAccept(clazz, new TypeParameterConstructor(kmClass));
+      kotlinClassKindMetadata.contextReceiverTypesAccept(clazz, new TypeConstructor(kmClass));
+      kotlinClassKindMetadata.versionRequirementAccept(
+          clazz, new VersionRequirementConstructor(kmClass));
+      kotlinClassKindMetadata.inlineClassUnderlyingPropertyTypeAccept(
+          clazz, new TypeConstructor(kmClass));
+
+      kotlinClassKindMetadata.annotationsAccept(
+          clazz,
+          new AnnotationConstructor(kmAnnotation -> kmClass.getAnnotations().add(kmAnnotation)));
+
+      for (KotlinPropertyMetadata propertyMetadata :
+          kotlinClassKindMetadata.localDelegatedProperties) {
+        JvmExtensionsKt.getLocalDelegatedProperties(kmClass)
+            .add(convertProperty(clazz, propertyMetadata));
+      }
+
+      if (kotlinClassKindMetadata.anonymousObjectOriginName != null) {
+        JvmExtensionsKt.setAnonymousObjectOriginName(
+            kmClass, kotlinClassKindMetadata.anonymousObjectOriginName);
+      }
+
+      convertClassFlags(kmClass, kotlinClassKindMetadata.flags);
+
+      JvmAttributes.setCompiledInCompatibilityMode(
+          kmClass, kotlinClassKindMetadata.flags.isCompiledInCompatibilityMode);
+      JvmAttributes.setHasMethodBodiesInInterface(
+          kmClass, kotlinClassKindMetadata.flags.hasMethodBodiesInInterface);
+
+      // Finally store the protobuf contents in the fields of the enclosing class.
+      Metadata metadata =
+          new KotlinClassMetadata.Class(
+                  kmClass, new JvmMetadataVersion(version.toArray()), kotlinClassKindMetadata.xi)
+              .write();
+      metadataKind = metadata.k();
+      metadataVersion = metadata.mv();
+      data1 = metadata.d1();
+      data2 = metadata.d2();
+      extraInt = metadata.xi();
+      extraString = metadata.xs();
+      packageName = metadata.pn();
     }
 
-    // Implementations for ElementValueVisitor.
+    // Implementations for KotlinConstructorVisitor.
     @Override
-    public void visitConstantElementValue(Clazz clazz, Annotation annotation, ConstantElementValue constantElementValue)
-    {
-        this.currentType   = MetadataType.valueOf(constantElementValue.getMethodName(clazz));
+    public void visitConstructor(
+        Clazz clazz,
+        KotlinClassKindMetadata kotlinClassKindMetadata,
+        KotlinConstructorMetadata kotlinConstructorMetadata) {
+      KmConstructor kmConstructor = convertConstructorFlags(kotlinConstructorMetadata.flags);
 
-        switch (currentType)
-        {
-            case k:  constantElementValue.u2constantValueIndex = constantPoolEditor.addIntegerConstant(k);  break;
-            case xi: constantElementValue.u2constantValueIndex = constantPoolEditor.addIntegerConstant(xi); break;
-            case xs: constantElementValue.u2constantValueIndex = constantPoolEditor.addUtf8Constant(xs);    break;
-            case pn: constantElementValue.u2constantValueIndex = constantPoolEditor.addUtf8Constant(pn);    break;
-        }
+      kotlinConstructorMetadata.valueParametersAccept(
+          clazz, kotlinClassKindMetadata, new ValueParameterConstructor(kmConstructor));
+
+      kotlinConstructorMetadata.versionRequirementAccept(
+          clazz, kotlinClassKindMetadata, new VersionRequirementConstructor(kmConstructor));
+
+      kotlinConstructorMetadata.annotationsAccept(
+          clazz,
+          new AnnotationConstructor(
+              kmAnnotation -> kmConstructor.getAnnotations().add(kmAnnotation)));
+
+      // Extensions.
+      if (kotlinConstructorMetadata.jvmSignature != null) {
+        JvmExtensionsKt.setSignature(
+            kmConstructor, convertMethodSignature(kotlinConstructorMetadata.jvmSignature));
+      }
+
+      kmClass.getConstructors().add(kmConstructor);
+    }
+
+    private void convertClassFlags(KmClass kmClass, KotlinClassFlags flags) {
+      Attributes.setHasAnnotations(kmClass, flags.hasAnnotations);
+      Attributes.setVisibility(kmClass, convertVisibilityFlags(flags.visibility));
+      Attributes.setModality(kmClass, convertModalityFlags(flags.modality));
+
+      if (flags.isUsualClass) {
+        Attributes.setKind(kmClass, ClassKind.CLASS);
+      }
+      if (flags.isInterface) {
+        Attributes.setKind(kmClass, ClassKind.INTERFACE);
+      }
+      if (flags.isEnumClass) {
+        Attributes.setKind(kmClass, ClassKind.ENUM_CLASS);
+      }
+      if (flags.isEnumEntry) {
+        Attributes.setKind(kmClass, ClassKind.ENUM_ENTRY);
+      }
+      if (flags.isAnnotationClass) {
+        Attributes.setKind(kmClass, ClassKind.ANNOTATION_CLASS);
+      }
+      if (flags.isObject) {
+        Attributes.setKind(kmClass, ClassKind.OBJECT);
+      }
+      if (flags.isCompanionObject) {
+        Attributes.setKind(kmClass, ClassKind.COMPANION_OBJECT);
+      }
+      Attributes.setInner(kmClass, flags.isInner);
+      Attributes.setData(kmClass, flags.isData);
+      Attributes.setExternal(kmClass, flags.isExternal);
+      Attributes.setExpect(kmClass, flags.isExpect);
+      Attributes.setValue(kmClass, flags.isValue);
+      Attributes.setFunInterface(kmClass, flags.isFun);
+    }
+
+    private KmConstructor convertConstructorFlags(KotlinConstructorFlags flags) {
+      KmConstructor kmConstructor = new KmConstructor();
+
+      Attributes.setHasAnnotations(kmConstructor, flags.hasAnnotations);
+      Attributes.setVisibility(kmConstructor, convertVisibilityFlags(flags.visibility));
+      Attributes.setSecondary(kmConstructor, flags.isSecondary);
+      Attributes.setHasNonStableParameterNames(kmConstructor, flags.hasNonStableParameterNames);
+
+      return kmConstructor;
+    }
+  }
+
+  private static class ValueParameterConstructor implements KotlinValueParameterVisitor {
+    private KmValueParameter kmValueParameter;
+
+    private KmConstructor kmConstructor;
+
+    ValueParameterConstructor(KmConstructor kmConstructor) {
+      this.kmConstructor = kmConstructor;
+    }
+
+    private KmProperty kmProperty;
+
+    ValueParameterConstructor(KmProperty kmProperty) {
+      this.kmProperty = kmProperty;
+    }
+
+    private KmFunction kmFunction;
+
+    ValueParameterConstructor(KmFunction kmFunction) {
+      this.kmFunction = kmFunction;
+    }
+
+    // Implementations for KotlinValueParameterVisitor.
+    @Override
+    public void visitAnyValueParameter(
+        Clazz clazz, KotlinValueParameterMetadata kotlinValueParameterMetadata) {}
+
+    @Override
+    public void visitConstructorValParameter(
+        Clazz clazz,
+        KotlinClassKindMetadata kotlinClassKindMetadata,
+        KotlinConstructorMetadata kotlinConstructorMetadata,
+        KotlinValueParameterMetadata kotlinValueParameterMetadata) {
+      kmValueParameter = new KmValueParameter(kotlinValueParameterMetadata.parameterName);
+      convertValueParameterFlags(kmValueParameter, kotlinValueParameterMetadata.flags);
+
+      kotlinValueParameterMetadata.annotationsAccept(
+          clazz,
+          new AnnotationConstructor(
+              kmAnnotation -> kmValueParameter.getAnnotations().add(kmAnnotation)));
+
+      kotlinValueParameterMetadata.typeAccept(
+          clazz,
+          kotlinClassKindMetadata,
+          kotlinConstructorMetadata,
+          new TypeConstructor(kmValueParameter));
+      kmConstructor.getValueParameters().add(kmValueParameter);
     }
 
     @Override
-    public void visitArrayElementValue(Clazz clazz, Annotation annotation, ArrayElementValue arrayElementValue)
-    {
-        this.currentType   = MetadataType.valueOf(arrayElementValue.getMethodName(clazz));
+    public void visitPropertyValParameter(
+        Clazz clazz,
+        KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
+        KotlinPropertyMetadata kotlinPropertyMetadata,
+        KotlinValueParameterMetadata kotlinValueParameterMetadata) {
+      kmValueParameter = new KmValueParameter(kotlinValueParameterMetadata.parameterName);
+      convertValueParameterFlags(kmValueParameter, kotlinValueParameterMetadata.flags);
 
-        switch (currentType)
-        {
-            case mv:
-                arrayElementValue.u2elementValuesCount = mv.length;
-                ElementValue[] newMvElementValues = new ElementValue[mv.length];
-                for (int k = 0; k < mv.length; k++)
-                {
-                    newMvElementValues[k] =
-                        new ConstantElementValue('I',
-                                                 0,
-                                                 constantPoolEditor.addIntegerConstant(mv[k]));
-                }
-                arrayElementValue.elementValues = newMvElementValues;
-                break;
-            case d1:
-                arrayElementValue.u2elementValuesCount = d1.length;
-                ElementValue[] newD1ElementValues = new ElementValue[d1.length];
-                for (int k = 0; k < d1.length; k++)
-                {
-                    newD1ElementValues[k] =
-                        new ConstantElementValue('s',
-                                                 0,
-                                                 constantPoolEditor.addUtf8Constant(d1[k]));
-                }
-                arrayElementValue.elementValues = newD1ElementValues;
-                break;
-            case d2:
-                arrayElementValue.u2elementValuesCount = d2.length;
-                ElementValue[] newD2ElementValues = new ElementValue[d2.length];
-                for (int k = 0; k < d2.length; k++)
-                {
-                    newD2ElementValues[k] =
-                        new ConstantElementValue('s',
-                                                 0,
-                                                 constantPoolEditor.addUtf8Constant(d2[k]));
-                }
-                arrayElementValue.elementValues = newD2ElementValues;
-                break;
-        }
+      kotlinValueParameterMetadata.annotationsAccept(
+          clazz,
+          new AnnotationConstructor(
+              kmAnnotation -> kmValueParameter.getAnnotations().add(kmAnnotation)));
+
+      kotlinValueParameterMetadata.typeAccept(
+          clazz,
+          kotlinDeclarationContainerMetadata,
+          kotlinPropertyMetadata,
+          new TypeConstructor(kmValueParameter));
+      kmProperty.setSetterParameter(kmValueParameter);
     }
 
-    private class ContractConstructor
-    implements KotlinContractVisitor
-    {
-        private KmFunctionVisitor kmdFunctionVisitor;
+    @Override
+    public void visitFunctionValParameter(
+        Clazz clazz,
+        KotlinMetadata kotlinMetadata,
+        KotlinFunctionMetadata kotlinFunctionMetadata,
+        KotlinValueParameterMetadata kotlinValueParameterMetadata) {
+      kmValueParameter = new KmValueParameter(kotlinValueParameterMetadata.parameterName);
+      convertValueParameterFlags(kmValueParameter, kotlinValueParameterMetadata.flags);
 
+      kotlinValueParameterMetadata.annotationsAccept(
+          clazz,
+          new AnnotationConstructor(
+              kmAnnotation -> kmValueParameter.getAnnotations().add(kmAnnotation)));
 
-        ContractConstructor(KmFunctionVisitor kmdFunctionVisitor)
-        {
-            this.kmdFunctionVisitor = kmdFunctionVisitor;
-        }
-
-        // Implementations for KotlinContractVisitor.
-        @Override
-        public void visitContract(Clazz                  clazz,
-                                  KotlinMetadata         kotlinMetadata,
-                                  KotlinFunctionMetadata kotlinFunctionMetadata,
-                                  KotlinContractMetadata kotlinContractMetadata)
-        {
-            KmContractVisitor kmContractVisitor = kmdFunctionVisitor.visitContract();
-
-            kotlinContractMetadata.effectsAccept(clazz,
-                                                 kotlinMetadata,
-                                                 kotlinFunctionMetadata,
-                                                 new EffectConstructor(kmContractVisitor));
-
-            kmContractVisitor.visitEnd();
-        }
+      kotlinValueParameterMetadata.typeAccept(
+          clazz, kotlinMetadata, kotlinFunctionMetadata, new TypeConstructor(kmValueParameter));
+      kmFunction.getValueParameters().add(kmValueParameter);
     }
 
-    private class EffectConstructor
-    implements KotlinEffectVisitor
-    {
-        private final KmContractVisitor kmContractVisitor;
-        private EffectConstructor(KmContractVisitor kmContractVisitor) { this.kmContractVisitor = kmContractVisitor; }
+    @Override
+    public void visitFunctionContextParameter(
+        Clazz clazz,
+        KotlinMetadata kotlinMetadata,
+        KotlinFunctionMetadata kotlinFunctionMetadata,
+        KotlinValueParameterMetadata kotlinValueParameterMetadata) {
+      kmValueParameter = new KmValueParameter(kotlinValueParameterMetadata.parameterName);
+      convertValueParameterFlags(kmValueParameter, kotlinValueParameterMetadata.flags);
 
+      kotlinValueParameterMetadata.annotationsAccept(
+          clazz,
+          new AnnotationConstructor(
+              kmAnnotation -> kmValueParameter.getAnnotations().add(kmAnnotation)));
 
-        // Implementations for KotlinEffectVisitor.
-        @Override
-        public void visitEffect(Clazz                  clazz,
-                                KotlinMetadata         kotlinMetadata,
-                                KotlinFunctionMetadata kotlinFunctionMetadata,
-                                KotlinContractMetadata kotlinContractMetadata,
-                                KotlinEffectMetadata   kotlinEffectMetadata)
-        {
-            KmEffectVisitor kmEffectVisitor = kmContractVisitor.visitEffect(toKmEffectType(kotlinEffectMetadata.effectType),
-                                                                            toKmEffectInvocationKind(kotlinEffectMetadata.invocationKind));
+      kotlinValueParameterMetadata.typeAccept(
+          clazz, kotlinMetadata, kotlinFunctionMetadata, new TypeConstructor(kmValueParameter));
 
-            kotlinEffectMetadata.conclusionOfConditionalEffectAccept(clazz,
-                                                                     new EffectExprConstructor(kmEffectVisitor));
-
-            kotlinEffectMetadata.constructorArgumentAccept(clazz,
-                                                           new EffectExprConstructor(kmEffectVisitor));
-
-            kmEffectVisitor.visitEnd();
-        }
+      kmFunction.getContextParameters().add(kmValueParameter);
     }
 
-    private class EffectExprConstructor
-    implements KotlinEffectExprVisitor
-    {
-        private KmEffectExpressionVisitor effectExprVis;
+    @Override
+    public void visitPropertyContextParameter(
+        Clazz clazz,
+        KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
+        KotlinPropertyMetadata kotlinPropertyMetadata,
+        KotlinValueParameterMetadata kotlinValueParameterMetadata) {
+      kmValueParameter = new KmValueParameter(kotlinValueParameterMetadata.parameterName);
+      convertValueParameterFlags(kmValueParameter, kotlinValueParameterMetadata.flags);
 
-        private KmEffectVisitor effectVis;
-        private EffectExprConstructor(KmEffectVisitor effectVis) { this.effectVis = effectVis; }
+      kotlinValueParameterMetadata.annotationsAccept(
+          clazz,
+          new AnnotationConstructor(
+              kmAnnotation -> kmValueParameter.getAnnotations().add(kmAnnotation)));
 
-        private KmEffectExpressionVisitor nestedExprVis;
-        private EffectExprConstructor(KmEffectExpressionVisitor nestedExprVis) { this.nestedExprVis = nestedExprVis; }
+      kotlinValueParameterMetadata.typeAccept(
+          clazz,
+          kotlinDeclarationContainerMetadata,
+          kotlinPropertyMetadata,
+          new TypeConstructor(kmValueParameter));
 
-
-        // Implementations for KotlinEffectExprVisitor.
-        @Override
-        public void visitAnyEffectExpression(Clazz                          clazz,
-                                             KotlinEffectMetadata           kotlinEffectMetadata,
-                                             KotlinEffectExpressionMetadata kotlinEffectExpressionMetadata)
-        {
-            effectExprVis.visit(convertEffectExpressionFlags(kotlinEffectExpressionMetadata.flags),
-                                kotlinEffectExpressionMetadata.parameterIndex);
-
-            if (kotlinEffectExpressionMetadata.hasConstantValue)
-            {
-                effectExprVis.visitConstantValue(kotlinEffectExpressionMetadata.constantValue);
-            }
-
-            kotlinEffectExpressionMetadata.andRightHandSideAccept(clazz,
-                                                                  kotlinEffectMetadata,
-                                                                  new EffectExprConstructor(effectExprVis));
-            kotlinEffectExpressionMetadata.orRightHandSideAccept(clazz,
-                                                                 kotlinEffectMetadata,
-                                                                 new EffectExprConstructor(effectExprVis));
-
-            kotlinEffectExpressionMetadata.typeOfIsAccept(clazz,
-                                                          new TypeConstructor(effectExprVis));
-
-            effectExprVis.visitEnd();
-        }
-
-        @Override
-        public void visitAndRHSExpression(Clazz                          clazz,
-                                          KotlinEffectMetadata           kotlinEffectMetadata,
-                                          KotlinEffectExpressionMetadata lhs,
-                                          KotlinEffectExpressionMetadata rhs)
-        {
-            effectExprVis = nestedExprVis.visitAndArgument();
-
-            visitAnyEffectExpression(clazz, kotlinEffectMetadata, rhs);
-        }
-
-        @Override
-        public void visitOrRHSExpression(Clazz                          clazz,
-                                         KotlinEffectMetadata           kotlinEffectMetadata,
-                                         KotlinEffectExpressionMetadata lhs,
-                                         KotlinEffectExpressionMetadata rhs)
-        {
-            effectExprVis = nestedExprVis.visitOrArgument();
-
-            visitAnyEffectExpression(clazz, kotlinEffectMetadata, rhs);
-        }
-
-        @Override
-        public void visitConstructorArgExpression(Clazz                          clazz,
-                                                  KotlinEffectMetadata           kotlinEffectMetadata,
-                                                  KotlinEffectExpressionMetadata kotlinEffectExpressionMetadata)
-        {
-            effectExprVis = effectVis.visitConstructorArgument();
-
-            visitAnyEffectExpression(clazz, kotlinEffectMetadata, kotlinEffectExpressionMetadata);
-        }
-
-        @Override
-        public void visitConclusionExpression(Clazz                          clazz,
-                                              KotlinEffectMetadata           kotlinEffectMetadata,
-                                              KotlinEffectExpressionMetadata kotlinEffectExpressionMetadata)
-        {
-            effectExprVis = effectVis.visitConclusionOfConditionalEffect();
-
-            visitAnyEffectExpression(clazz, kotlinEffectMetadata, kotlinEffectExpressionMetadata);
-        }
+      kmProperty.getContextParameters().add(kmValueParameter);
     }
 
-    private class KotlinDeclarationContainerConstructor
-    implements KotlinPropertyVisitor,
-               KotlinFunctionVisitor,
-               KotlinTypeAliasVisitor
-    {
-        KmDeclarationContainerVisitor kmdWriter;
+    private static void convertValueParameterFlags(
+        KmValueParameter kmValueParameter, KotlinValueParameterFlags flags) {
+      Attributes.setHasAnnotations(kmValueParameter, flags.hasAnnotations);
+      Attributes.setDeclaresDefaultValue(kmValueParameter, flags.hasDefaultValue);
+      Attributes.setNoinline(kmValueParameter, flags.isNoInline);
+      Attributes.setCrossinline(kmValueParameter, flags.isCrossInline);
+    }
+  }
 
-        KmPropertyVisitor                       kmdPropertyVisitor;
-        JvmDeclarationContainerExtensionVisitor extensionVisitor;
+  private static class TypeConstructor implements KotlinTypeVisitor {
+    private KmType kmType;
 
-        KotlinDeclarationContainerConstructor(KmDeclarationContainerVisitor classKmdWriter)
-        {
-            kmdWriter = classKmdWriter;
-        }
+    private KmType nestedKmType;
 
-
-        // Simplifications for KotlinPropertyVisitor.
-        @Override
-        public void visitAnyProperty(Clazz                              clazz,
-                                     KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
-                                     KotlinPropertyMetadata             kotlinPropertyMetadata)
-        {
-            kotlinPropertyMetadata.typeAccept(clazz,
-                                              kotlinDeclarationContainerMetadata,
-                                              new TypeConstructor(kmdPropertyVisitor));
-            kotlinPropertyMetadata.receiverTypeAccept(clazz,
-                                                      kotlinDeclarationContainerMetadata,
-                                                      new TypeConstructor(kmdPropertyVisitor));
-            kotlinPropertyMetadata.contextReceiverTypesAccept(clazz,
-                                                              kotlinDeclarationContainerMetadata,
-                                                              new TypeConstructor(kmdPropertyVisitor));
-            kotlinPropertyMetadata.setterParametersAccept(clazz,
-                                                          kotlinDeclarationContainerMetadata,
-                                                          new ValueParameterConstructor(kmdPropertyVisitor));
-            kotlinPropertyMetadata.typeParametersAccept(clazz,
-                                                        kotlinDeclarationContainerMetadata,
-                                                        new TypeParameterConstructor(kmdPropertyVisitor));
-            kotlinPropertyMetadata.versionRequirementAccept(clazz,
-                                                            kotlinDeclarationContainerMetadata,
-                                                            new VersionRequirementConstructor(kmdPropertyVisitor));
-
-            JvmPropertyExtensionVisitor ext =
-                (JvmPropertyExtensionVisitor) kmdPropertyVisitor.visitExtensions(JvmPropertyExtensionVisitor.TYPE);
-
-            JvmMethodSignature getterSignature = toKotlinJvmMethodSignature(kotlinPropertyMetadata.getterSignature);
-            JvmMethodSignature setterSignature = toKotlinJvmMethodSignature(kotlinPropertyMetadata.setterSignature);
-            JvmFieldSignature backingFieldSignature = toKotlinJvmFieldSignature(kotlinPropertyMetadata.backingFieldSignature);
-
-            ext.visit(convertPropertyJvmFlags(kotlinPropertyMetadata.flags),
-                      backingFieldSignature,
-                      getterSignature,
-                      setterSignature);
-
-            if (kotlinPropertyMetadata.syntheticMethodForAnnotations != null)
-            {
-                ext.visitSyntheticMethodForAnnotations(
-                        toKotlinJvmMethodSignature(kotlinPropertyMetadata.syntheticMethodForAnnotations)
-                );
-            }
-
-            if (kotlinPropertyMetadata.syntheticMethodForDelegate != null)
-            {
-                ext.visitSyntheticMethodForDelegate(
-                    toKotlinJvmMethodSignature(kotlinPropertyMetadata.syntheticMethodForDelegate)
-                );
-            }
-
-            ext.visitEnd();
-
-            kmdPropertyVisitor.visitEnd();
-        }
-
-        @Override
-        public void visitProperty(Clazz                              clazz,
-                                  KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
-                                  KotlinPropertyMetadata             kotlinPropertyMetadata)
-        {
-            kmdPropertyVisitor =
-                kmdWriter.visitProperty(convertPropertyFlags(kotlinPropertyMetadata.flags),
-                                        kotlinPropertyMetadata.name,
-                                        convertPropertyAccessorFlags(kotlinPropertyMetadata.getterFlags),
-                                        convertPropertyAccessorFlags(kotlinPropertyMetadata.setterFlags));
-
-            visitAnyProperty(clazz, kotlinDeclarationContainerMetadata, kotlinPropertyMetadata);
-        }
-
-        @Override
-        public void visitDelegatedProperty(Clazz                              clazz,
-                                           KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
-                                           KotlinPropertyMetadata             kotlinPropertyMetadata)
-        {
-            kmdPropertyVisitor =
-                extensionVisitor.visitLocalDelegatedProperty(convertPropertyFlags(kotlinPropertyMetadata.flags),
-                                                             kotlinPropertyMetadata.name,
-                                                             convertPropertyAccessorFlags(kotlinPropertyMetadata.getterFlags),
-                                                             convertPropertyAccessorFlags(kotlinPropertyMetadata.setterFlags));
-
-            visitAnyProperty(clazz, kotlinDeclarationContainerMetadata, kotlinPropertyMetadata);
-        }
-
-
-        // Simplifications for KotlinFunctionVisitor.
-        @Override
-        public void visitAnyFunction(Clazz clazz, KotlinMetadata kotlinMetadata, KotlinFunctionMetadata kotlinFunctionMetadata) {}
-
-        @Override
-        public void visitFunction(Clazz                              clazz,
-                                  KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
-                                  KotlinFunctionMetadata             kotlinFunctionMetadata)
-        {
-            KmFunctionVisitor kmdFunctionVisitor =
-                kmdWriter.visitFunction(convertFunctionFlags(kotlinFunctionMetadata.flags),
-                                        kotlinFunctionMetadata.name);
-
-            kotlinFunctionMetadata.valueParametersAccept(clazz,
-                                                         kotlinDeclarationContainerMetadata,
-                                                         new ValueParameterConstructor(kmdFunctionVisitor));
-            kotlinFunctionMetadata.returnTypeAccept(clazz,
-                                                    kotlinDeclarationContainerMetadata,
-                                                    new TypeConstructor(kmdFunctionVisitor));
-            kotlinFunctionMetadata.receiverTypeAccept(clazz,
-                                                      kotlinDeclarationContainerMetadata,
-                                                      new TypeConstructor(kmdFunctionVisitor));
-            kotlinFunctionMetadata.contextReceiverTypesAccept(clazz,
-                                                              kotlinDeclarationContainerMetadata,
-                                                              new TypeConstructor(kmdFunctionVisitor));
-            kotlinFunctionMetadata.typeParametersAccept(clazz,
-                                                        kotlinDeclarationContainerMetadata,
-                                                        new TypeParameterConstructor(kmdFunctionVisitor));
-            kotlinFunctionMetadata.versionRequirementAccept(clazz,
-                                                            kotlinDeclarationContainerMetadata,
-                                                            new VersionRequirementConstructor(kmdFunctionVisitor));
-            kotlinFunctionMetadata.contractsAccept(clazz,
-                                                   kotlinDeclarationContainerMetadata,
-                                                   new ContractConstructor(kmdFunctionVisitor));
-
-            JvmFunctionExtensionVisitor ext =
-                (JvmFunctionExtensionVisitor) kmdFunctionVisitor.visitExtensions(JvmFunctionExtensionVisitor.TYPE);
-
-            JvmMethodSignature jvmMethodSignature = toKotlinJvmMethodSignature(kotlinFunctionMetadata.jvmSignature);
-
-            ext.visit(jvmMethodSignature);
-
-            if (kotlinFunctionMetadata.lambdaClassOriginName != null)
-            {
-                ext.visitLambdaClassOriginName(kotlinFunctionMetadata.lambdaClassOriginName);
-            }
-            ext.visitEnd();
-
-            kmdFunctionVisitor.visitEnd();
-        }
-
-
-        // Implementations for KotlinTypeAliasVisitor
-        @Override
-        public void visitTypeAlias(Clazz                              clazz,
-                                   KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
-                                   KotlinTypeAliasMetadata            kotlinTypeAliasMetadata)
-        {
-            KmTypeAliasVisitor kmdAliasVisitor =
-                kmdWriter.visitTypeAlias(convertTypeAliasFlags(kotlinTypeAliasMetadata.flags),
-                                         kotlinTypeAliasMetadata.name);
-
-            kotlinTypeAliasMetadata.typeParametersAccept(clazz,
-                                                         kotlinDeclarationContainerMetadata,
-                                                         new TypeParameterConstructor(kmdAliasVisitor));
-            kotlinTypeAliasMetadata.underlyingTypeAccept(clazz,
-                                                         kotlinDeclarationContainerMetadata,
-                                                         new TypeConstructor(kmdAliasVisitor));
-            kotlinTypeAliasMetadata.expandedTypeAccept(clazz,
-                                                       kotlinDeclarationContainerMetadata,
-                                                       new TypeConstructor(kmdAliasVisitor));
-            kotlinTypeAliasMetadata.versionRequirementAccept(clazz,
-                                                             kotlinDeclarationContainerMetadata,
-                                                             new VersionRequirementConstructor(kmdAliasVisitor));
-            kotlinTypeAliasMetadata.annotationsAccept(clazz,
-                                                      new AnnotationConstructor(kmdAliasVisitor::visitAnnotation));
-
-            kmdAliasVisitor.visitEnd();
-        }
-
-
-        // Implementations for KotlinMetadataVisitor.
-        public void visitAnyKotlinMetadata(Clazz clazz, KotlinMetadata kotlinMetadata) {}
+    TypeConstructor(KmType nestedKmType) {
+      this.nestedKmType = nestedKmType;
     }
 
+    private KmValueParameter kmValueParameter;
 
-    /**
-     * This utility class constructs the protobuf (d1 and d2 arrays) for Kotlin class (k == 1) metadata.
-     */
-    private class KotlinClassConstructor
-    extends KotlinDeclarationContainerConstructor
-    implements KotlinMetadataVisitor,
-
-               // Implementation interfaces.
-               KotlinConstructorVisitor
-    {
-        KotlinClassMetadata.Class.Writer classKmdWriter;
-
-        KotlinClassConstructor()
-        {
-            this(new KotlinClassMetadata.Class.Writer());
-        }
-
-        private KotlinClassConstructor(KotlinClassMetadata.Class.Writer classKmdWriter)
-        {
-            super(classKmdWriter);
-            this.classKmdWriter = classKmdWriter;
-        }
-
-
-        // Implementations for KotlinMetadataVisitor.
-        @Override
-        public void visitKotlinClassMetadata(Clazz clazz, KotlinClassKindMetadata kotlinClassKindMetadata)
-        {
-            classKmdWriter.visit(convertClassFlags(kotlinClassKindMetadata.flags),
-                                 kotlinClassKindMetadata.className.replace('$','.'));
-
-            if (kotlinClassKindMetadata.companionObjectName != null)
-            {
-                classKmdWriter.visitCompanionObject(kotlinClassKindMetadata.companionObjectName);
-            }
-
-            kotlinClassKindMetadata.propertiesAccept(clazz,  this);
-            kotlinClassKindMetadata.functionsAccept(clazz,   this);
-            kotlinClassKindMetadata.typeAliasesAccept(clazz, this);
-
-            for (String enumEntry : kotlinClassKindMetadata.enumEntryNames)
-            {
-                classKmdWriter.visitEnumEntry(enumEntry);
-            }
-
-            for (String nestedClass : kotlinClassKindMetadata.nestedClassNames)
-            {
-                classKmdWriter.visitNestedClass(nestedClass);
-            }
-
-            for (String sealedSubClass : kotlinClassKindMetadata.sealedSubclassNames)
-            {
-                classKmdWriter.visitSealedSubclass(sealedSubClass.replace('$', '.'));
-            }
-
-            kotlinClassKindMetadata.constructorsAccept(                     clazz, this);
-            kotlinClassKindMetadata.superTypesAccept(                       clazz, new TypeConstructor(classKmdWriter));
-            kotlinClassKindMetadata.typeParametersAccept(                   clazz, new TypeParameterConstructor(classKmdWriter));
-            kotlinClassKindMetadata.contextReceiverTypesAccept(             clazz, new TypeConstructor(classKmdWriter));
-            kotlinClassKindMetadata.versionRequirementAccept(               clazz, new VersionRequirementConstructor(classKmdWriter));
-            kotlinClassKindMetadata.inlineClassUnderlyingPropertyTypeAccept(clazz, new TypeConstructor(classKmdWriter));
-
-            // Extensions.
-            JvmClassExtensionVisitor ext =
-                (JvmClassExtensionVisitor) classKmdWriter.visitExtensions(JvmClassExtensionVisitor.TYPE);
-
-            extensionVisitor = ext;
-            kotlinClassKindMetadata.delegatedPropertiesAccept(clazz, this);
-
-            if (kotlinClassKindMetadata.anonymousObjectOriginName != null)
-            {
-                ext.visitAnonymousObjectOriginName(kotlinClassKindMetadata.anonymousObjectOriginName);
-            }
-
-            ext.visitJvmFlags(convertClassJvmFlags(kotlinClassKindMetadata.flags));
-
-            ext.visitEnd();
-
-            // Finish.
-            classKmdWriter.visitEnd();
-
-            // Finally store the protobuf contents in the fields of the enclosing class.
-            KotlinClassHeader header = classKmdWriter.write(version.toArray(),
-                                                            kotlinClassKindMetadata.xi).getHeader();
-
-            k  = header.getKind();
-            mv = header.getMetadataVersion();
-            d1 = header.getData1();
-            d2 = header.getData2();
-            xi = header.getExtraInt();
-            xs = header.getExtraString();
-            pn = header.getPackageName();
-        }
-
-
-        // Implementations for KotlinConstructorVisitor.
-        @Override
-        public void visitConstructor(Clazz                     clazz,
-                                     KotlinClassKindMetadata   kotlinClassKindMetadata,
-                                     KotlinConstructorMetadata kotlinConstructorMetadata)
-        {
-            KmConstructorVisitor constructorVis =
-                classKmdWriter.visitConstructor(convertConstructorFlags(kotlinConstructorMetadata.flags));
-
-            kotlinConstructorMetadata.valueParametersAccept(clazz,
-                                                            kotlinClassKindMetadata,
-                                                            new ValueParameterConstructor(constructorVis));
-
-            kotlinConstructorMetadata.versionRequirementAccept(clazz,
-                                                               kotlinClassKindMetadata,
-                                                               new VersionRequirementConstructor(constructorVis));
-
-            // Extensions.
-            if (kotlinConstructorMetadata.jvmSignature != null)
-            {
-                JvmConstructorExtensionVisitor constExtVis =
-                    (JvmConstructorExtensionVisitor)constructorVis.visitExtensions(JvmConstructorExtensionVisitor.TYPE);
-
-                JvmMethodSignature jvmMethodSignature = toKotlinJvmMethodSignature(kotlinConstructorMetadata.jvmSignature);
-
-                constExtVis.visit(jvmMethodSignature);
-            }
-
-            // Finish.
-            constructorVis.visitEnd();
-        }
-
-
-        private int convertClassFlags(KotlinClassFlags flags)
-        {
-            Set<Flag> flagSet = new HashSet<>();
-
-            flagSet.addAll(convertCommonFlags(flags.common));
-            flagSet.addAll(convertVisibilityFlags(flags.visibility));
-            flagSet.addAll(convertModalityFlags(flags.modality));
-
-            if (flags.isUsualClass)      flagSet.add(Flag.Class.IS_CLASS);
-            if (flags.isInterface)       flagSet.add(Flag.Class.IS_INTERFACE);
-            if (flags.isEnumClass)       flagSet.add(Flag.Class.IS_ENUM_CLASS);
-            if (flags.isEnumEntry)       flagSet.add(Flag.Class.IS_ENUM_ENTRY);
-            if (flags.isAnnotationClass) flagSet.add(Flag.Class.IS_ANNOTATION_CLASS);
-            if (flags.isObject)          flagSet.add(Flag.Class.IS_OBJECT);
-            if (flags.isCompanionObject) flagSet.add(Flag.Class.IS_COMPANION_OBJECT);
-            if (flags.isInner)           flagSet.add(Flag.Class.IS_INNER);
-            if (flags.isData)            flagSet.add(Flag.Class.IS_DATA);
-            if (flags.isExternal)        flagSet.add(Flag.Class.IS_EXTERNAL);
-            if (flags.isExpect)          flagSet.add(Flag.Class.IS_EXPECT);
-            if (flags.isInline)          flagSet.add(Flag.Class.IS_INLINE);
-            if (flags.isValue)           flagSet.add(Flag.Class.IS_VALUE);
-            if (flags.isFun)             flagSet.add(Flag.Class.IS_FUN);
-
-            return flagsOf(flagSet.toArray(new Flag[0]));
-        }
-
-
-        private int convertConstructorFlags(KotlinConstructorFlags flags)
-        {
-            Set<Flag> flagSet = new HashSet<>();
-
-            flagSet.addAll(convertCommonFlags(flags.common));
-            flagSet.addAll(convertVisibilityFlags(flags.visibility));
-
-            if (flags.isPrimary)                  flagSet.add(Flag.Constructor.IS_PRIMARY);
-            if (flags.isSecondary)                flagSet.add(Flag.Constructor.IS_SECONDARY);
-            if (flags.hasNonStableParameterNames) flagSet.add(Flag.Constructor.HAS_NON_STABLE_PARAMETER_NAMES);
-
-            return flagsOf(flagSet.toArray(new Flag[0]));
-        }
+    TypeConstructor(KmValueParameter kmValueParameter) {
+      this.kmValueParameter = kmValueParameter;
     }
 
+    private KmClass kmClass;
 
-    private class ValueParameterConstructor
-    implements KotlinValueParameterVisitor
-    {
-        private KmValueParameterVisitor valParamVis;
-
-        private KmConstructorVisitor constructorVis;
-        ValueParameterConstructor(KmConstructorVisitor constructorVis) { this.constructorVis = constructorVis; }
-
-        private KmPropertyVisitor propertyVis;
-        ValueParameterConstructor(KmPropertyVisitor propertyVis) { this.propertyVis = propertyVis; }
-
-        private KmFunctionVisitor functionVis;
-        ValueParameterConstructor(KmFunctionVisitor functionVis) { this.functionVis = functionVis; }
-
-
-        // Implementations for KotlinValueParameterVisitor.
-        @Override
-        public void visitAnyValueParameter(Clazz clazz,
-                                           KotlinValueParameterMetadata kotlinValueParameterMetadata) {}
-
-        @Override
-        public void visitConstructorValParameter(Clazz                        clazz,
-                                                 KotlinClassKindMetadata      kotlinClassKindMetadata,
-                                                 KotlinConstructorMetadata    kotlinConstructorMetadata,
-                                                 KotlinValueParameterMetadata kotlinValueParameterMetadata)
-        {
-            valParamVis =
-                constructorVis.visitValueParameter(convertValueParameterFlags(kotlinValueParameterMetadata.flags),
-                                                   kotlinValueParameterMetadata.parameterName);
-
-            kotlinValueParameterMetadata.typeAccept(clazz,
-                                                    kotlinClassKindMetadata,
-                                                    kotlinConstructorMetadata,
-                                                    new TypeConstructor(valParamVis));
-
-            valParamVis.visitEnd();
-        }
-
-        @Override
-        public void visitPropertyValParameter(Clazz                              clazz,
-                                              KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
-                                              KotlinPropertyMetadata             kotlinPropertyMetadata,
-                                              KotlinValueParameterMetadata       kotlinValueParameterMetadata)
-        {
-            valParamVis =
-                propertyVis.visitSetterParameter(convertValueParameterFlags(kotlinValueParameterMetadata.flags),
-                                                 kotlinValueParameterMetadata.parameterName);
-
-            kotlinValueParameterMetadata.typeAccept(clazz,
-                                                    kotlinDeclarationContainerMetadata,
-                                                    kotlinPropertyMetadata,
-                                                    new TypeConstructor(valParamVis));
-
-            valParamVis.visitEnd();
-        }
-
-        @Override
-        public void visitFunctionValParameter(Clazz                        clazz,
-                                              KotlinMetadata               kotlinMetadata,
-                                              KotlinFunctionMetadata       kotlinFunctionMetadata,
-                                              KotlinValueParameterMetadata kotlinValueParameterMetadata)
-        {
-            valParamVis =
-                functionVis.visitValueParameter(convertValueParameterFlags(kotlinValueParameterMetadata.flags),
-                                                kotlinValueParameterMetadata.parameterName);
-
-            kotlinValueParameterMetadata.typeAccept(clazz,
-                                                    kotlinMetadata,
-                                                    kotlinFunctionMetadata,
-                                                    new TypeConstructor(valParamVis));
-
-            valParamVis.visitEnd();
-        }
+    TypeConstructor(KmClass kmClass) {
+      this.kmClass = kmClass;
     }
 
+    private KmProperty kmProperty;
 
-    private class TypeConstructor
-    implements KotlinTypeVisitor
-    {
-        private KmTypeVisitor typeVis;
-
-        private KmTypeVisitor nestedTypeVis;
-        TypeConstructor(KmTypeVisitor nestedTypeVis) { this.nestedTypeVis = nestedTypeVis; }
-
-        private KmValueParameterVisitor valParamVis;
-        TypeConstructor(KmValueParameterVisitor valParamVis) { this.valParamVis = valParamVis; }
-
-        private KmClassVisitor classVis;
-        TypeConstructor(KmClassVisitor classVis) { this.classVis = classVis; }
-
-        private KmPropertyVisitor propertyVis;
-        TypeConstructor(KmPropertyVisitor propertyVis) { this.propertyVis = propertyVis; }
-
-        private KmFunctionVisitor functionVis;
-        TypeConstructor(KmFunctionVisitor functionVis) { this.functionVis = functionVis; }
-
-        private KmTypeAliasVisitor aliasVis;
-        TypeConstructor(KmTypeAliasVisitor aliasVis) { this.aliasVis = aliasVis; }
-
-        private KmTypeParameterVisitor typeParamVis;
-        TypeConstructor(KmTypeParameterVisitor typeParamVis) { this.typeParamVis = typeParamVis; }
-
-        private KmEffectExpressionVisitor effectExpressionVis;
-        TypeConstructor(KmEffectExpressionVisitor effectExpressionVis) { this.effectExpressionVis = effectExpressionVis; }
-
-
-        // Implementations for KotlinTypeVisitor.
-
-        @Override
-        public void visitTypeUpperBound(Clazz              clazz,
-                                        KotlinTypeMetadata boundedType,
-                                        KotlinTypeMetadata upperBound)
-        {
-            typeVis = nestedTypeVis.visitFlexibleTypeUpperBound(convertTypeFlags(boundedType.flags), upperBound.flexibilityID);
-
-            visitAnyType(clazz, upperBound);
-        }
-
-        @Override
-        public void visitAbbreviation(Clazz              clazz,
-                                      KotlinTypeMetadata abbreviatedType,
-                                      KotlinTypeMetadata abbreviation)
-        {
-            typeVis = nestedTypeVis.visitAbbreviatedType(convertTypeFlags(abbreviatedType.flags));
-
-            visitAnyType(clazz, abbreviation);
-        }
-
-        @Override
-        public void visitParameterUpperBound(Clazz                       clazz,
-                                             KotlinTypeParameterMetadata boundedTypeParameter,
-                                             KotlinTypeMetadata          upperBound)
-        {
-            typeVis = typeParamVis.visitUpperBound(convertTypeFlags(upperBound.flags));
-
-            visitAnyType(clazz, upperBound);
-        }
-
-        @Override
-        public void visitTypeOfIsExpression(Clazz                          clazz,
-                                            KotlinEffectExpressionMetadata kotlinEffectExprMetadata,
-                                            KotlinTypeMetadata             typeOfIs)
-        {
-            typeVis = effectExpressionVis.visitIsInstanceType(convertTypeFlags(typeOfIs.flags));
-
-            visitAnyType(clazz, typeOfIs);
-        }
-
-        @Override
-        public void visitTypeArgument(Clazz              clazz,
-                                      KotlinTypeMetadata kotlinTypeMetadata,
-                                      KotlinTypeMetadata typeArgument)
-        {
-            typeVis = nestedTypeVis.visitArgument(convertTypeFlags(typeArgument.flags), toKmVariance(typeArgument.variance));
-
-            visitAnyType(clazz, typeArgument);
-        }
-
-        @Override
-        public void visitStarProjection(Clazz              clazz,
-                                        KotlinTypeMetadata typeWithStarArg)
-        {
-            nestedTypeVis.visitStarProjection();
-        }
-
-        @Override
-        public void visitOuterClass(Clazz              clazz,
-                                    KotlinTypeMetadata innerClass,
-                                    KotlinTypeMetadata outerClass)
-        {
-            typeVis = nestedTypeVis.visitOuterType(convertTypeFlags(outerClass.flags));
-
-            visitAnyType(clazz, outerClass);
-        }
-
-
-        @Override
-        public void visitConstructorValParamType(Clazz                              clazz,
-                                                 KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
-                                                 KotlinConstructorMetadata          kotlinConstructorMetadata,
-                                                 KotlinValueParameterMetadata       kotlinValueParameterMetadata,
-                                                 KotlinTypeMetadata                 kotlinTypeMetadata)
-        {
-            typeVis = valParamVis.visitType(convertTypeFlags(kotlinTypeMetadata.flags));
-
-            visitAnyType(clazz, kotlinTypeMetadata);
-        }
-
-
-        @Override
-        public void visitConstructorValParamVarArgType(Clazz                              clazz,
-                                                       KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
-                                                       KotlinConstructorMetadata          kotlinConstructorMetadata,
-                                                       KotlinValueParameterMetadata       kotlinValueParameterMetadata,
-                                                       KotlinTypeMetadata                 kotlinTypeMetadata)
-        {
-            typeVis = valParamVis.visitType(convertTypeFlags(kotlinTypeMetadata.flags));
-
-            visitAnyType(clazz, kotlinTypeMetadata);
-        }
-
-
-        @Override
-        public void visitInlineClassUnderlyingPropertyType(Clazz clazz,
-                                                           KotlinClassKindMetadata kotlinMetadata,
-                                                           KotlinTypeMetadata kotlinTypeMetadata)
-        {
-            if (kotlinMetadata.underlyingPropertyName != null)
-            {
-                classVis.visitInlineClassUnderlyingPropertyName(kotlinMetadata.underlyingPropertyName);
-            }
-            if (kotlinMetadata.underlyingPropertyType != null)
-            {
-                typeVis = classVis.visitInlineClassUnderlyingType(convertTypeFlags(kotlinMetadata.underlyingPropertyType.flags));
-            }
-            visitAnyType(clazz, kotlinTypeMetadata);
-        }
-
-
-        @Override
-        public void visitSuperType(Clazz                   clazz,
-                                   KotlinClassKindMetadata kotlinMetadata,
-                                   KotlinTypeMetadata      kotlinTypeMetadata)
-        {
-            typeVis = classVis.visitSupertype(convertTypeFlags(kotlinTypeMetadata.flags));
-
-            visitAnyType(clazz, kotlinTypeMetadata);
-        }
-
-        @Override
-        public void visitPropertyType(Clazz                              clazz,
-                                      KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
-                                      KotlinPropertyMetadata             kotlinPropertyMetadata,
-                                      KotlinTypeMetadata                 kotlinTypeMetadata)
-        {
-            typeVis = propertyVis.visitReturnType(convertTypeFlags(kotlinTypeMetadata.flags));
-
-            visitAnyType(clazz, kotlinTypeMetadata);
-        }
-
-        @Override
-        public void visitPropertyReceiverType(Clazz                              clazz,
-                                              KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
-                                              KotlinPropertyMetadata             kotlinPropertyMetadata,
-                                              KotlinTypeMetadata                 kotlinTypeMetadata)
-        {
-            typeVis = propertyVis.visitReceiverParameterType(convertTypeFlags(kotlinTypeMetadata.flags));
-
-            visitAnyType(clazz, kotlinTypeMetadata);
-        }
-
-        @Override
-        public void visitPropertyValParamType(Clazz                              clazz,
-                                              KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
-                                              KotlinPropertyMetadata             kotlinPropertyMetadata,
-                                              KotlinValueParameterMetadata       kotlinValueParameterMetadata,
-                                              KotlinTypeMetadata                 kotlinTypeMetadata)
-        {
-            typeVis = valParamVis.visitType(convertTypeFlags(kotlinTypeMetadata.flags));
-
-            visitAnyType(clazz, kotlinTypeMetadata);
-        }
-
-        @Override
-        public void visitPropertyValParamVarArgType(Clazz                              clazz,
-                                                    KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
-                                                    KotlinPropertyMetadata             kotlinPropertyMetadata,
-                                                    KotlinValueParameterMetadata       kotlinValueParameterMetadata,
-                                                    KotlinTypeMetadata                 kotlinTypeMetadata)
-        {
-            typeVis = valParamVis.visitVarargElementType(convertTypeFlags(kotlinTypeMetadata.flags));
-
-            visitAnyType(clazz, kotlinTypeMetadata);
-        }
-
-        @Override
-        public void visitFunctionReturnType(Clazz                  clazz,
-                                            KotlinMetadata         kotlinMetadata,
-                                            KotlinFunctionMetadata kotlinFunctionMetadata,
-                                            KotlinTypeMetadata     kotlinTypeMetadata)
-        {
-            typeVis = functionVis.visitReturnType(convertTypeFlags(kotlinTypeMetadata.flags));
-
-            visitAnyType(clazz, kotlinTypeMetadata);
-        }
-
-        @Override
-        public void visitFunctionReceiverType(Clazz                  clazz,
-                                              KotlinMetadata         kotlinMetadata,
-                                              KotlinFunctionMetadata kotlinFunctionMetadata,
-                                              KotlinTypeMetadata     kotlinTypeMetadata)
-        {
-            typeVis = functionVis.visitReceiverParameterType(convertTypeFlags(kotlinTypeMetadata.flags));
-
-            visitAnyType(clazz, kotlinTypeMetadata);
-        }
-
-        @Override
-        public void visitFunctionContextReceiverType(Clazz                  clazz,
-                                                     KotlinMetadata         kotlinMetadata,
-                                                     KotlinFunctionMetadata kotlinFunctionMetadata,
-                                                     KotlinTypeMetadata     kotlinTypeMetadata)
-        {
-            typeVis = functionVis.visitContextReceiverType(convertTypeFlags(kotlinTypeMetadata.flags));
-
-            visitAnyType(clazz, kotlinTypeMetadata);
-        }
-
-        @Override
-        public void visitClassContextReceiverType(Clazz              clazz,
-                                                  KotlinMetadata     kotlinMetadata,
-                                                  KotlinTypeMetadata kotlinTypeMetadata)
-        {
-            typeVis = classVis.visitContextReceiverType(convertTypeFlags(kotlinTypeMetadata.flags));
-
-            visitAnyType(clazz, kotlinTypeMetadata);
-        }
-
-        @Override
-        public void visitPropertyContextReceiverType(Clazz clazz,
-                                                     KotlinMetadata kotlinMetadata,
-                                                     KotlinPropertyMetadata kotlinPropertyMetadata,
-                                                     KotlinTypeMetadata kotlinTypeMetadata)
-        {
-            typeVis = propertyVis.visitContextReceiverType(convertTypeFlags(kotlinTypeMetadata.flags));
-
-            visitAnyType(clazz, kotlinTypeMetadata);
-        }
-
-        @Override
-        public void visitFunctionValParamType(Clazz                        clazz,
-                                              KotlinMetadata               kotlinMetadata,
-                                              KotlinFunctionMetadata       kotlinFunctionMetadata,
-                                              KotlinValueParameterMetadata kotlinValueParameterMetadata,
-                                              KotlinTypeMetadata           kotlinTypeMetadata)
-        {
-            typeVis = valParamVis.visitType(convertTypeFlags(kotlinTypeMetadata.flags));
-
-            visitAnyType(clazz, kotlinTypeMetadata);
-        }
-
-        @Override
-        public void visitFunctionValParamVarArgType(Clazz                        clazz,
-                                                    KotlinMetadata               kotlinMetadata,
-                                                    KotlinFunctionMetadata       kotlinFunctionMetadata,
-                                                    KotlinValueParameterMetadata kotlinValueParameterMetadata,
-                                                    KotlinTypeMetadata           kotlinTypeMetadata)
-        {
-            typeVis = valParamVis.visitVarargElementType(convertTypeFlags(kotlinTypeMetadata.flags));
-
-            visitAnyType(clazz, kotlinTypeMetadata);
-        }
-
-        @Override
-        public void visitAliasUnderlyingType(Clazz                              clazz,
-                                             KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
-                                             KotlinTypeAliasMetadata            kotlinTypeAliasMetadata,
-                                             KotlinTypeMetadata                 kotlinTypeMetadata)
-        {
-            typeVis = aliasVis.visitUnderlyingType(convertTypeFlags(kotlinTypeMetadata.flags));
-
-            visitAnyType(clazz, kotlinTypeMetadata);
-        }
-
-        @Override
-        public void visitAliasExpandedType(Clazz                              clazz,
-                                           KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
-                                           KotlinTypeAliasMetadata            kotlinTypeAliasMetadata,
-                                           KotlinTypeMetadata                 kotlinTypeMetadata)
-        {
-            typeVis = aliasVis.visitExpandedType(convertTypeFlags(kotlinTypeMetadata.flags));
-
-            visitAnyType(clazz, kotlinTypeMetadata);
-        }
-
-
-        // Small helper methods.
-        @Override
-        public void visitAnyType(Clazz clazz, KotlinTypeMetadata kotlinTypeMetadata)
-        {
-            if (kotlinTypeMetadata.className != null)
-            {
-                // Transform the class name back to the Kotlin metadata format.
-                String className = kotlinTypeMetadata.className.replace(TypeConstants.  INNER_CLASS_SEPARATOR,
-                                                                        KotlinConstants.INNER_CLASS_SEPARATOR);
-
-                typeVis.visitClass(className);
-            }
-
-            if (kotlinTypeMetadata.typeParamID >= 0)
-            {
-                typeVis.visitTypeParameter(kotlinTypeMetadata.typeParamID);
-            }
-
-            if (kotlinTypeMetadata.aliasName != null)
-            {
-                typeVis.visitTypeAlias(kotlinTypeMetadata.aliasName);
-            }
-
-            kotlinTypeMetadata.abbreviationAccept( clazz, new TypeConstructor(typeVis));
-            kotlinTypeMetadata.outerClassAccept(   clazz, new TypeConstructor(typeVis));
-            kotlinTypeMetadata.typeArgumentsAccept(clazz, new TypeConstructor(typeVis));
-            kotlinTypeMetadata.upperBoundsAccept(  clazz, new TypeConstructor(typeVis));
-
-            // Extensions.
-            JvmTypeExtensionVisitor typeExtVis =
-                (JvmTypeExtensionVisitor)typeVis.visitExtensions(JvmTypeExtensionVisitor.TYPE);
-
-            typeExtVis.visit(kotlinTypeMetadata.isRaw);
-
-            kotlinTypeMetadata.annotationsAccept(clazz,
-                                                 new AnnotationConstructor(typeExtVis::visitAnnotation));
-
-            typeExtVis.visitEnd();
-
-            typeVis.visitEnd();
-        }
+    TypeConstructor(KmProperty kmProperty) {
+      this.kmProperty = kmProperty;
     }
 
+    private KmFunction kmFunction;
 
-    private class TypeParameterConstructor
-    implements KotlinTypeParameterVisitor
-    {
-        private KmTypeParameterVisitor typeParamVis;
-
-        private KmClassVisitor classVis;
-        TypeParameterConstructor(KmClassVisitor classVis) { this.classVis = classVis; }
-
-        private KmPropertyVisitor propertyVis;
-        TypeParameterConstructor(KmPropertyVisitor propertyVis) { this.propertyVis = propertyVis; }
-
-        private KmFunctionVisitor functionVis;
-        TypeParameterConstructor(KmFunctionVisitor functionVis) { this.functionVis = functionVis; }
-
-        private KmTypeAliasVisitor aliasVis;
-        TypeParameterConstructor(KmTypeAliasVisitor aliasVis) { this.aliasVis = aliasVis; }
-
-
-        // Implementations for KotlinTypeParameterVisitor.
-
-        @Override
-        public void visitClassTypeParameter(Clazz                       clazz,
-                                            KotlinClassKindMetadata     kotlinMetadata,
-                                            KotlinTypeParameterMetadata kotlinTypeParameterMetadata)
-        {
-            typeParamVis = classVis.visitTypeParameter(convertTypeParameterFlags(kotlinTypeParameterMetadata.flags),
-                                                       kotlinTypeParameterMetadata.name,
-                                                       kotlinTypeParameterMetadata.id,
-                                                       toKmVariance(kotlinTypeParameterMetadata.variance));
-
-            visitAnyTypeParameter(clazz, kotlinTypeParameterMetadata);
-        }
-
-        @Override
-        public void visitPropertyTypeParameter(Clazz                              clazz,
-                                               KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
-                                               KotlinPropertyMetadata             kotlinPropertyMetadata,
-                                               KotlinTypeParameterMetadata        kotlinTypeParameterMetadata)
-        {
-            typeParamVis = propertyVis.visitTypeParameter(convertTypeParameterFlags(kotlinTypeParameterMetadata.flags),
-                                                          kotlinTypeParameterMetadata.name,
-                                                          kotlinTypeParameterMetadata.id,
-                                                          toKmVariance(kotlinTypeParameterMetadata.variance));
-
-            visitAnyTypeParameter(clazz, kotlinTypeParameterMetadata);
-        }
-
-        @Override
-        public void visitFunctionTypeParameter(Clazz                       clazz,
-                                               KotlinMetadata              kotlinMetadata,
-                                               KotlinFunctionMetadata      kotlinFunctionMetadata,
-                                               KotlinTypeParameterMetadata kotlinTypeParameterMetadata)
-        {
-            typeParamVis = functionVis.visitTypeParameter(convertTypeParameterFlags(kotlinTypeParameterMetadata.flags),
-                                                          kotlinTypeParameterMetadata.name,
-                                                          kotlinTypeParameterMetadata.id,
-                                                          toKmVariance(kotlinTypeParameterMetadata.variance));
-
-            visitAnyTypeParameter(clazz, kotlinTypeParameterMetadata);
-        }
-
-        @Override
-        public void visitAliasTypeParameter(Clazz                              clazz,
-                                            KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
-                                            KotlinTypeAliasMetadata            kotlinTypeAliasMetadata,
-                                            KotlinTypeParameterMetadata        kotlinTypeParameterMetadata)
-        {
-            typeParamVis = aliasVis.visitTypeParameter(convertTypeParameterFlags(kotlinTypeParameterMetadata.flags),
-                                                       kotlinTypeParameterMetadata.name,
-                                                       kotlinTypeParameterMetadata.id,
-                                                       toKmVariance(kotlinTypeParameterMetadata.variance));
-
-            visitAnyTypeParameter(clazz, kotlinTypeParameterMetadata);
-        }
-
-
-        // Small helper methods.
-        @Override
-        public void visitAnyTypeParameter(Clazz clazz, KotlinTypeParameterMetadata kotlinTypeParameterMetadata)
-        {
-            kotlinTypeParameterMetadata.upperBoundsAccept(clazz,
-                                                          new TypeConstructor(typeParamVis));
-
-            // Extensions.
-            JvmTypeParameterExtensionVisitor typeParamExtVis =
-                (JvmTypeParameterExtensionVisitor)typeParamVis.visitExtensions(JvmTypeParameterExtensionVisitor.TYPE);
-
-            kotlinTypeParameterMetadata.annotationsAccept(clazz,
-                                                         new AnnotationConstructor(typeParamExtVis::visitAnnotation));
-
-            typeParamExtVis.visitEnd();
-
-            typeParamVis.visitEnd();
-        }
+    TypeConstructor(KmFunction kmFunction) {
+      this.kmFunction = kmFunction;
     }
 
+    private KmTypeAlias kmTypeAlias;
 
-    /**
-     * This utility class constructs the protobuf (d1 and d2 arrays) for Kotlin file facade (k == 2) metadata.
-     */
-    private class KotlinFileFacadeConstructor
-    extends    KotlinDeclarationContainerConstructor
-    implements KotlinMetadataVisitor
-    {
-        private final KotlinClassMetadata.FileFacade.Writer facadeKmdWriter;
-
-        KotlinFileFacadeConstructor()
-        {
-            this(new KotlinClassMetadata.FileFacade.Writer());
-        }
-
-        private KotlinFileFacadeConstructor(KotlinClassMetadata.FileFacade.Writer facadeKmdWriter)
-        {
-            super(facadeKmdWriter);
-            this.facadeKmdWriter = facadeKmdWriter;
-        }
-
-
-        // Implementations for KotlinMetadataVisitor.
-        @Override
-        public void visitKotlinFileFacadeMetadata(Clazz clazz, KotlinFileFacadeKindMetadata kotlinFileFacadeKindMetadata)
-        {
-            kotlinFileFacadeKindMetadata.propertiesAccept(clazz, this);
-            kotlinFileFacadeKindMetadata.functionsAccept(clazz, this);
-            kotlinFileFacadeKindMetadata.typeAliasesAccept(clazz, this);
-
-            JvmPackageExtensionVisitor ext =
-                (JvmPackageExtensionVisitor) kmdWriter.visitExtensions(JvmPackageExtensionVisitor.TYPE);
-
-            extensionVisitor = ext;
-            kotlinFileFacadeKindMetadata.delegatedPropertiesAccept(clazz, this);
-
-            ext.visitEnd();
-
-            facadeKmdWriter.visitEnd();
-
-            // Finally store the protobuf contents in the fields of the enclosing class.
-            KotlinClassHeader header = facadeKmdWriter.write(version.toArray(),
-                                                             kotlinFileFacadeKindMetadata.xi).getHeader();
-
-            k  = header.getKind();
-            mv = header.getMetadataVersion();
-            d1 = header.getData1();
-            d2 = header.getData2();
-            xi = header.getExtraInt();
-            xs = header.getExtraString();
-            pn = header.getPackageName();
-        }
+    TypeConstructor(KmTypeAlias kmTypeAlias) {
+      this.kmTypeAlias = kmTypeAlias;
     }
 
+    private KmTypeParameter kmTypeParameter;
 
-    /**
-     * This utility class constructs the protobuf (d1 and d2 arrays) for Kotlin synthetic class (k == 3) metadata.
-     */
-    private class KotlinSyntheticClassConstructor
-    implements KotlinMetadataVisitor,
-
-               // Implementation interfaces.
-               KotlinFunctionVisitor
-    {
-        private       KotlinSyntheticClassKindMetadata          md;
-        private final KotlinClassMetadata.SyntheticClass.Writer kmdWriter;
-
-
-        KotlinSyntheticClassConstructor()
-        {
-            this.kmdWriter = new KotlinClassMetadata.SyntheticClass.Writer();
-        }
-
-
-        // Implementations for KotlinMetadataVisitor.
-        @Override
-        public void visitAnyKotlinMetadata(Clazz clazz, KotlinMetadata kotlinMetadata) {}
-
-        @Override
-        public void visitKotlinSyntheticClassMetadata(Clazz clazz, KotlinSyntheticClassKindMetadata kotlinSyntheticClassKindMetadata)
-        {
-            this.md = kotlinSyntheticClassKindMetadata;
-
-            md.functionsAccept(clazz, this);
-
-            kmdWriter.visitEnd();
-
-            // Finally store the protobuf contents in the fields of the enclosing class.
-            KotlinClassHeader header = kmdWriter.write(version.toArray(),
-                                                       kotlinSyntheticClassKindMetadata.xi).getHeader();
-
-            k  = header.getKind();
-            mv = header.getMetadataVersion();
-            d1 = header.getData1();
-            d2 = header.getData2();
-            xi = header.getExtraInt();
-            xs = header.getExtraString();
-            pn = header.getPackageName();
-        }
-
-
-        // Implementations for KotlinFunctionVisitor.
-        @Override
-        public void visitAnyFunction(Clazz                  clazz,
-                                     KotlinMetadata         kotlinMetadata,
-                                     KotlinFunctionMetadata kotlinFunctionMetadata) {}
-
-        @Override
-        public void visitSyntheticFunction(Clazz                            clazz,
-                                           KotlinSyntheticClassKindMetadata kotlinSyntheticClassKindMetadata,
-                                           KotlinFunctionMetadata           kotlinFunctionMetadata)
-        {
-            KmFunctionVisitor kmdFunctionVisitor =
-                kmdWriter.visitFunction(convertFunctionFlags(kotlinFunctionMetadata.flags),
-                                        kotlinFunctionMetadata.name);
-
-            kotlinFunctionMetadata.valueParametersAccept(clazz,
-                                                         kotlinSyntheticClassKindMetadata,
-                                                         new ValueParameterConstructor(kmdFunctionVisitor));
-            kotlinFunctionMetadata.returnTypeAccept(clazz,
-                                                    kotlinSyntheticClassKindMetadata,
-                                                    new TypeConstructor(kmdFunctionVisitor));
-            kotlinFunctionMetadata.receiverTypeAccept(clazz,
-                                                      kotlinSyntheticClassKindMetadata,
-                                                      new TypeConstructor(kmdFunctionVisitor));
-            kotlinFunctionMetadata.typeParametersAccept(clazz,
-                                                        kotlinSyntheticClassKindMetadata,
-                                                        new TypeParameterConstructor(kmdFunctionVisitor));
-            kotlinFunctionMetadata.versionRequirementAccept(clazz,
-                                                            kotlinSyntheticClassKindMetadata,
-                                                            new VersionRequirementConstructor(kmdFunctionVisitor));
-            kotlinFunctionMetadata.contractsAccept(clazz,
-                                                   kotlinSyntheticClassKindMetadata,
-                                                   new ContractConstructor(kmdFunctionVisitor));
-
-            JvmFunctionExtensionVisitor ext =
-                (JvmFunctionExtensionVisitor) kmdFunctionVisitor.visitExtensions(JvmFunctionExtensionVisitor.TYPE);
-
-            JvmMethodSignature jvmMethodSignature = toKotlinJvmMethodSignature(kotlinFunctionMetadata.jvmSignature);
-
-            ext.visit(jvmMethodSignature);
-
-            if (kotlinFunctionMetadata.lambdaClassOriginName != null)
-            {
-                ext.visitLambdaClassOriginName(kotlinFunctionMetadata.lambdaClassOriginName);
-            }
-
-            ext.visitEnd();
-
-            kmdFunctionVisitor.visitEnd();
-        }
+    TypeConstructor(KmTypeParameter kmTypeParameter) {
+      this.kmTypeParameter = kmTypeParameter;
     }
 
+    private KmEffectExpression kmEffectExpression;
 
-    /**
-     * This utility class constructs the d1 array for Kotlin file facade (k == 2) metadata.
-     */
-    private class KotlinMultiFileFacadeConstructor
-    implements KotlinMetadataVisitor
-    {
-        // Implementations for KotlinMetadataVisitor.
-        @Override
-        public void visitAnyKotlinMetadata(Clazz clazz, KotlinMetadata kotlinMetadata) {}
-
-        @Override
-        public void visitKotlinMultiFileFacadeMetadata(Clazz clazz, KotlinMultiFileFacadeKindMetadata kotlinMultiFileFacadeKindMetadata)
-        {
-            KotlinClassHeader header =
-                new KotlinClassMetadata.MultiFileClassFacade.Writer()
-                    .write(kotlinMultiFileFacadeKindMetadata.partClassNames,
-                           version.toArray(),
-                           kotlinMultiFileFacadeKindMetadata.xi).getHeader();
-
-            k  = header.getKind();
-            mv = header.getMetadataVersion();
-            d1 = header.getData1();
-            d2 = header.getData2();
-            xi = header.getExtraInt();
-            xs = header.getExtraString();
-            pn = header.getPackageName();
-        }
+    TypeConstructor(KmEffectExpression kmEffectExpression) {
+      this.kmEffectExpression = kmEffectExpression;
     }
 
+    // Implementations for KotlinTypeVisitor.
 
-    /**
-     * This utility class constructs the protobuf (d1 and d2 arrays) for Kotlin file facade (k == 2) metadata.
-     */
-    private class KotlinMultiFilePartConstructor
-    extends    KotlinDeclarationContainerConstructor
-    implements KotlinMetadataVisitor
-    {
-        private final KotlinClassMetadata.MultiFileClassPart.Writer multiPartKmdWriter;
+    @Override
+    public void visitTypeUpperBound(
+        Clazz clazz, KotlinTypeMetadata boundedType, KotlinTypeMetadata upperBound) {
+      kmType = convertType(boundedType);
+      visitAnyType(clazz, upperBound);
 
-        KotlinMultiFilePartConstructor()
-        {
-            this(new KotlinClassMetadata.MultiFileClassPart.Writer());
-        }
-
-        private KotlinMultiFilePartConstructor(KotlinClassMetadata.MultiFileClassPart.Writer multiPartKmdWriter)
-        {
-            super(multiPartKmdWriter);
-            this.multiPartKmdWriter = multiPartKmdWriter;
-        }
-
-
-        // Implementations for KotlinMetadataVisitor
-        @Override
-        public void visitKotlinMultiFilePartMetadata(Clazz clazz, KotlinMultiFilePartKindMetadata kotlinMultiFilePartKindMetadata)
-        {
-            kotlinMultiFilePartKindMetadata.propertiesAccept( clazz, this);
-            kotlinMultiFilePartKindMetadata.functionsAccept(  clazz, this);
-            kotlinMultiFilePartKindMetadata.typeAliasesAccept(clazz, this);
-
-            JvmPackageExtensionVisitor ext =
-                (JvmPackageExtensionVisitor) multiPartKmdWriter.visitExtensions(JvmPackageExtensionVisitor.TYPE);
-
-            extensionVisitor = ext;
-            kotlinMultiFilePartKindMetadata.delegatedPropertiesAccept(clazz, this);
-
-            ext.visitEnd();
-
-            multiPartKmdWriter.visitEnd();
-
-            // Finally store the protobuf contents in the fields of the enclosing class.
-            KotlinClassHeader header = multiPartKmdWriter.write(kotlinMultiFilePartKindMetadata.facadeName,
-                                                                version.toArray(),
-                                                                kotlinMultiFilePartKindMetadata.xi).getHeader();
-
-            k  = header.getKind();
-            mv = header.getMetadataVersion();
-            d1 = header.getData1();
-            d2 = header.getData2();
-            xi = header.getExtraInt();
-            xs = header.getExtraString();
-            pn = header.getPackageName();
-        }
+      KmFlexibleTypeUpperBound kmFlexibleTypeUpperBound =
+          new KmFlexibleTypeUpperBound(kmType, upperBound.flexibilityID);
+      nestedKmType.setFlexibleTypeUpperBound(kmFlexibleTypeUpperBound);
     }
 
+    @Override
+    public void visitAbbreviation(
+        Clazz clazz, KotlinTypeMetadata abbreviatedType, KotlinTypeMetadata abbreviation) {
+      kmType = convertType(abbreviatedType);
+      visitAnyType(clazz, abbreviation);
 
-    private class VersionRequirementConstructor
-    implements KotlinVersionRequirementVisitor
-    {
-        private KmVersionRequirementVisitor versionReqVis;
-
-        private KmConstructorVisitor constructorVis;
-        VersionRequirementConstructor(KmConstructorVisitor constructorVis) { this.constructorVis = constructorVis; }
-
-        private KmClassVisitor classVis;
-        VersionRequirementConstructor(KmClassVisitor classVis) { this.classVis = classVis; }
-
-        private KmPropertyVisitor propertyVis;
-        VersionRequirementConstructor(KmPropertyVisitor propertyVis) { this.propertyVis = propertyVis; }
-
-        private KmFunctionVisitor functionVis;
-        VersionRequirementConstructor(KmFunctionVisitor functionVis) { this.functionVis = functionVis; }
-
-        private KmTypeAliasVisitor aliasVis;
-        VersionRequirementConstructor(KmTypeAliasVisitor aliasVis) { this.aliasVis = aliasVis; }
-
-
-        // Implementations for KotlinVersionRequirementVisitor.
-
-        @Override
-        public void visitClassVersionRequirement(Clazz                            clazz,
-                                                 KotlinMetadata                   kotlinMetadata,
-                                                 KotlinVersionRequirementMetadata kotlinVersionRequirementMetadata)
-        {
-            versionReqVis = classVis.visitVersionRequirement();
-        }
-
-        @Override
-        public void visitConstructorVersionRequirement(Clazz                            clazz,
-                                                       KotlinMetadata                   kotlinMetadata,
-                                                       KotlinConstructorMetadata        kotlinConstructorMetadata,
-                                                       KotlinVersionRequirementMetadata kotlinVersionRequirementMetadata)
-        {
-            versionReqVis = constructorVis.visitVersionRequirement();
-
-            visitAnyVersionRequirement(clazz, kotlinVersionRequirementMetadata);
-        }
-
-        @Override
-        public void visitPropertyVersionRequirement(Clazz                              clazz,
-                                                    KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
-                                                    KotlinPropertyMetadata             kotlinPropertyMetadata,
-                                                    KotlinVersionRequirementMetadata   kotlinVersionRequirementMetadata)
-        {
-            versionReqVis = propertyVis.visitVersionRequirement();
-
-            visitAnyVersionRequirement(clazz, kotlinVersionRequirementMetadata);
-        }
-
-        @Override
-        public void visitFunctionVersionRequirement(Clazz                            clazz,
-                                                    KotlinMetadata                   kotlinMetadata,
-                                                    KotlinFunctionMetadata           kotlinFunctionMetadata,
-                                                    KotlinVersionRequirementMetadata kotlinVersionRequirementMetadata)
-        {
-            versionReqVis = functionVis.visitVersionRequirement();
-
-            visitAnyVersionRequirement(clazz, kotlinVersionRequirementMetadata);
-        }
-
-        public void visitTypeAliasVersionRequirement(Clazz clazz,
-                                                     KotlinMetadata                   kotlinMetadata,
-                                                     KotlinTypeAliasMetadata          kotlinTypeAliasMetadata,
-                                                     KotlinVersionRequirementMetadata kotlinVersionRequirementMetadata)
-        {
-            versionReqVis = aliasVis.visitVersionRequirement();
-
-            visitAnyVersionRequirement(clazz, kotlinVersionRequirementMetadata);
-        }
-
-
-        // Small helper methods.
-        @Override
-        public void visitAnyVersionRequirement(Clazz                            clazz,
-                                               KotlinVersionRequirementMetadata kotlinVersionRequirementMetadata)
-        {
-            versionReqVis.visit(toKmVersionRequirementVersionKind(kotlinVersionRequirementMetadata.kind),
-                                toKmVersionRequirementLevel(kotlinVersionRequirementMetadata.level),
-                                kotlinVersionRequirementMetadata.errorCode,
-                                kotlinVersionRequirementMetadata.message);
-
-            versionReqVis.visitVersion(kotlinVersionRequirementMetadata.major,
-                                       kotlinVersionRequirementMetadata.minor,
-                                       kotlinVersionRequirementMetadata.patch);
-
-            versionReqVis.visitEnd();
-        }
+      nestedKmType.setAbbreviatedType(kmType);
     }
 
+    @Override
+    public void visitParameterUpperBound(
+        Clazz clazz,
+        KotlinTypeParameterMetadata boundedTypeParameter,
+        KotlinTypeMetadata upperBound) {
+      kmType = convertType(upperBound);
+      visitAnyType(clazz, upperBound);
+
+      kmTypeParameter.getUpperBounds().add(kmType);
+    }
+
+    @Override
+    public void visitTypeOfIsExpression(
+        Clazz clazz,
+        KotlinEffectExpressionMetadata kotlinEffectExprMetadata,
+        KotlinTypeMetadata typeOfIs) {
+      kmType = convertType(typeOfIs);
+      visitAnyType(clazz, typeOfIs);
+
+      kmEffectExpression.setInstanceType(kmType);
+    }
+
+    @Override
+    public void visitTypeArgument(
+        Clazz clazz, KotlinTypeMetadata kotlinTypeMetadata, KotlinTypeMetadata typeArgument) {
+      kmType = convertType(typeArgument);
+      visitAnyType(clazz, typeArgument);
+
+      KmTypeProjection kmTypeProjection =
+          new KmTypeProjection(convertTypeVariance(typeArgument.variance), kmType);
+      nestedKmType.getArguments().add(kmTypeProjection);
+    }
+
+    @Override
+    public void visitStarProjection(Clazz clazz, KotlinTypeMetadata typeWithStarArg) {
+      nestedKmType.getArguments().add(KmTypeProjection.STAR);
+    }
+
+    @Override
+    public void visitOuterClass(
+        Clazz clazz, KotlinTypeMetadata innerClass, KotlinTypeMetadata outerClass) {
+      kmType = convertType(outerClass);
+      visitAnyType(clazz, outerClass);
+
+      nestedKmType.setOuterType(kmType);
+    }
+
+    @Override
+    public void visitConstructorValParamType(
+        Clazz clazz,
+        KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
+        KotlinConstructorMetadata kotlinConstructorMetadata,
+        KotlinValueParameterMetadata kotlinValueParameterMetadata,
+        KotlinTypeMetadata kotlinTypeMetadata) {
+      kmType = convertType(kotlinTypeMetadata);
+      visitAnyType(clazz, kotlinTypeMetadata);
+
+      kmValueParameter.type = kmType;
+    }
+
+    @Override
+    public void visitConstructorValParamVarArgType(
+        Clazz clazz,
+        KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
+        KotlinConstructorMetadata kotlinConstructorMetadata,
+        KotlinValueParameterMetadata kotlinValueParameterMetadata,
+        KotlinTypeMetadata kotlinTypeMetadata) {
+      kmType = convertType(kotlinTypeMetadata);
+      visitAnyType(clazz, kotlinTypeMetadata);
+
+      kmValueParameter.type = kmType;
+    }
+
+    @Override
+    public void visitInlineClassUnderlyingPropertyType(
+        Clazz clazz,
+        KotlinClassKindMetadata kotlinMetadata,
+        KotlinTypeMetadata kotlinTypeMetadata) {
+      if (kotlinMetadata.underlyingPropertyName != null) {
+        kmClass.setInlineClassUnderlyingPropertyName(kotlinMetadata.underlyingPropertyName);
+      }
+      if (kotlinMetadata.underlyingPropertyType != null) {
+        kmType = convertType(kotlinMetadata.underlyingPropertyType);
+        kmClass.setInlineClassUnderlyingType(kmType);
+      }
+      visitAnyType(clazz, kotlinTypeMetadata);
+    }
+
+    @Override
+    public void visitSuperType(
+        Clazz clazz,
+        KotlinClassKindMetadata kotlinMetadata,
+        KotlinTypeMetadata kotlinTypeMetadata) {
+      kmType = convertType(kotlinTypeMetadata);
+      visitAnyType(clazz, kotlinTypeMetadata);
+
+      kmClass.getSupertypes().add(kmType);
+    }
+
+    @Override
+    public void visitPropertyType(
+        Clazz clazz,
+        KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
+        KotlinPropertyMetadata kotlinPropertyMetadata,
+        KotlinTypeMetadata kotlinTypeMetadata) {
+      kmType = convertType(kotlinTypeMetadata);
+      visitAnyType(clazz, kotlinTypeMetadata);
+
+      kmProperty.returnType = kmType;
+    }
+
+    @Override
+    public void visitPropertyReceiverType(
+        Clazz clazz,
+        KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
+        KotlinPropertyMetadata kotlinPropertyMetadata,
+        KotlinTypeMetadata kotlinTypeMetadata) {
+      kmType = convertType(kotlinTypeMetadata);
+      visitAnyType(clazz, kotlinTypeMetadata);
+
+      kmProperty.setReceiverParameterType(kmType);
+    }
+
+    @Override
+    public void visitPropertyValParamType(
+        Clazz clazz,
+        KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
+        KotlinPropertyMetadata kotlinPropertyMetadata,
+        KotlinValueParameterMetadata kotlinValueParameterMetadata,
+        KotlinTypeMetadata kotlinTypeMetadata) {
+      kmType = convertType(kotlinTypeMetadata);
+      visitAnyType(clazz, kotlinTypeMetadata);
+
+      kmValueParameter.type = kmType;
+    }
+
+    @Override
+    public void visitPropertyValParamVarArgType(
+        Clazz clazz,
+        KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
+        KotlinPropertyMetadata kotlinPropertyMetadata,
+        KotlinValueParameterMetadata kotlinValueParameterMetadata,
+        KotlinTypeMetadata kotlinTypeMetadata) {
+      kmType = convertType(kotlinTypeMetadata);
+      visitAnyType(clazz, kotlinTypeMetadata);
+
+      kmValueParameter.setVarargElementType(kmType);
+    }
+
+    @Override
+    public void visitFunctionReturnType(
+        Clazz clazz,
+        KotlinMetadata kotlinMetadata,
+        KotlinFunctionMetadata kotlinFunctionMetadata,
+        KotlinTypeMetadata kotlinTypeMetadata) {
+      kmType = convertType(kotlinTypeMetadata);
+      visitAnyType(clazz, kotlinTypeMetadata);
+
+      kmFunction.setReturnType(kmType);
+    }
+
+    @Override
+    public void visitFunctionReceiverType(
+        Clazz clazz,
+        KotlinMetadata kotlinMetadata,
+        KotlinFunctionMetadata kotlinFunctionMetadata,
+        KotlinTypeMetadata kotlinTypeMetadata) {
+      kmType = convertType(kotlinTypeMetadata);
+      visitAnyType(clazz, kotlinTypeMetadata);
+
+      kmFunction.setReceiverParameterType(kmType);
+    }
+
+    @Override
+    public void visitFunctionContextReceiverType(
+        Clazz clazz,
+        KotlinMetadata kotlinMetadata,
+        KotlinFunctionMetadata kotlinFunctionMetadata,
+        KotlinTypeMetadata kotlinTypeMetadata) {
+      kmType = convertType(kotlinTypeMetadata);
+      visitAnyType(clazz, kotlinTypeMetadata);
+
+      kmFunction.getContextReceiverTypes().add(kmType);
+    }
+
+    @Override
+    public void visitClassContextReceiverType(
+        Clazz clazz, KotlinMetadata kotlinMetadata, KotlinTypeMetadata kotlinTypeMetadata) {
+      kmType = convertType(kotlinTypeMetadata);
+      visitAnyType(clazz, kotlinTypeMetadata);
+
+      kmClass.getContextReceiverTypes().add(kmType);
+    }
+
+    @Override
+    public void visitPropertyContextReceiverType(
+        Clazz clazz,
+        KotlinMetadata kotlinMetadata,
+        KotlinPropertyMetadata kotlinPropertyMetadata,
+        KotlinTypeMetadata kotlinTypeMetadata) {
+      kmType = convertType(kotlinTypeMetadata);
+      visitAnyType(clazz, kotlinTypeMetadata);
+
+      kmProperty.getContextReceiverTypes().add(kmType);
+    }
+
+    @Override
+    public void visitFunctionValParamType(
+        Clazz clazz,
+        KotlinMetadata kotlinMetadata,
+        KotlinFunctionMetadata kotlinFunctionMetadata,
+        KotlinValueParameterMetadata kotlinValueParameterMetadata,
+        KotlinTypeMetadata kotlinTypeMetadata) {
+      kmType = convertType(kotlinTypeMetadata);
+      visitAnyType(clazz, kotlinTypeMetadata);
+
+      kmValueParameter.type = kmType;
+    }
+
+    @Override
+    public void visitFunctionValParamVarArgType(
+        Clazz clazz,
+        KotlinMetadata kotlinMetadata,
+        KotlinFunctionMetadata kotlinFunctionMetadata,
+        KotlinValueParameterMetadata kotlinValueParameterMetadata,
+        KotlinTypeMetadata kotlinTypeMetadata) {
+      kmType = convertType(kotlinTypeMetadata);
+      visitAnyType(clazz, kotlinTypeMetadata);
+
+      kmValueParameter.setVarargElementType(kmType);
+    }
+
+    @Override
+    public void visitAliasUnderlyingType(
+        Clazz clazz,
+        KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
+        KotlinTypeAliasMetadata kotlinTypeAliasMetadata,
+        KotlinTypeMetadata kotlinTypeMetadata) {
+      kmType = convertType(kotlinTypeMetadata);
+      visitAnyType(clazz, kotlinTypeMetadata);
+
+      kmTypeAlias.underlyingType = kmType;
+    }
+
+    @Override
+    public void visitAliasExpandedType(
+        Clazz clazz,
+        KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
+        KotlinTypeAliasMetadata kotlinTypeAliasMetadata,
+        KotlinTypeMetadata kotlinTypeMetadata) {
+      kmType = convertType(kotlinTypeMetadata);
+      visitAnyType(clazz, kotlinTypeMetadata);
+
+      kmTypeAlias.setExpandedType(kmType);
+    }
 
     // Small helper methods.
+    @Override
+    public void visitAnyType(Clazz clazz, KotlinTypeMetadata kotlinTypeMetadata) {
+      if (kotlinTypeMetadata.className != null) {
+        // Transform the class name back to the Kotlin metadata format.
+        String className =
+            kotlinTypeMetadata.className.replace(
+                TypeConstants.INNER_CLASS_SEPARATOR, KotlinConstants.INNER_CLASS_SEPARATOR);
 
-    private static JvmMethodSignature toKotlinJvmMethodSignature(MethodSignature jvmMethodSignature)
-    {
-        if (jvmMethodSignature == null)
-        {
-            return null;
-        }
+        KmClassifier.Class classifier = new KmClassifier.Class(className);
+        kmType.classifier = classifier;
+      }
 
-        return new JvmMethodSignature(jvmMethodSignature.method, jvmMethodSignature.descriptor.toString());
+      if (kotlinTypeMetadata.typeParamID >= 0) {
+        KmClassifier.TypeParameter classifier =
+            new KmClassifier.TypeParameter(kotlinTypeMetadata.typeParamID);
+        kmType.classifier = classifier;
+      }
+
+      if (kotlinTypeMetadata.aliasName != null) {
+        KmClassifier.TypeAlias classifier =
+            new KmClassifier.TypeAlias(kotlinTypeMetadata.aliasName);
+        kmType.classifier = classifier;
+      }
+
+      kotlinTypeMetadata.abbreviationAccept(clazz, new TypeConstructor(kmType));
+      kotlinTypeMetadata.outerClassAccept(clazz, new TypeConstructor(kmType));
+      kotlinTypeMetadata.typeArgumentsAccept(clazz, new TypeConstructor(kmType));
+      kotlinTypeMetadata.upperBoundsAccept(clazz, new TypeConstructor(kmType));
+
+      // Extensions.
+      JvmExtensionsKt.setRaw(kmType, kotlinTypeMetadata.isRaw);
+
+      kotlinTypeMetadata.annotationsAccept(
+          clazz,
+          new AnnotationConstructor(
+              kmAnnotation -> JvmExtensionsKt.getAnnotations(kmType).add(kmAnnotation)));
     }
 
+    private static KmType convertType(KotlinTypeMetadata typeMetadata) {
+      KmType kmType = new KmType();
 
-    private static JvmFieldSignature toKotlinJvmFieldSignature(FieldSignature jvmFieldSignature)
-    {
-        if (jvmFieldSignature == null)
-        {
-            return null;
-        }
+      Attributes.setNullable(kmType, typeMetadata.flags.isNullable);
+      Attributes.setSuspend(kmType, typeMetadata.flags.isSuspend);
+      Attributes.setDefinitelyNonNull(kmType, typeMetadata.flags.isDefinitelyNonNull);
 
-        return new JvmFieldSignature(jvmFieldSignature.memberName, jvmFieldSignature.descriptor);
+      return kmType;
+    }
+  }
+
+  private static class TypeParameterConstructor implements KotlinTypeParameterVisitor {
+    private KmTypeParameter kmTypeParameter;
+
+    private KmClass kmClass;
+
+    TypeParameterConstructor(KmClass kmClass) {
+      this.kmClass = kmClass;
     }
 
+    private KmProperty kmProperty;
 
-    private static KmVersionRequirementVersionKind toKmVersionRequirementVersionKind(KotlinVersionRequirementVersionKind kotlinVersionRequirementVersionKind)
-    {
-        switch(kotlinVersionRequirementVersionKind)
-        {
-            case API_VERSION:      return KmVersionRequirementVersionKind.API_VERSION;
-            case COMPILER_VERSION: return KmVersionRequirementVersionKind.COMPILER_VERSION;
-            case LANGUAGE_VERSION: return KmVersionRequirementVersionKind.LANGUAGE_VERSION;
-            default: throw new UnsupportedOperationException("Encountered unknown enum value for KotlinVersionRequirementVersionKind.");
-        }
+    TypeParameterConstructor(KmProperty kmProperty) {
+      this.kmProperty = kmProperty;
     }
 
-    private static KmVersionRequirementLevel toKmVersionRequirementLevel(KotlinVersionRequirementLevel kotlinVersionRequirementLevel)
-    {
-        switch(kotlinVersionRequirementLevel)
-        {
-            case ERROR:     return KmVersionRequirementLevel.ERROR;
-            case HIDDEN:    return KmVersionRequirementLevel.HIDDEN;
-            case WARNING:   return KmVersionRequirementLevel.WARNING;
-            default: throw new UnsupportedOperationException("Encountered unknown enum value for KotlinVersionRequirementLevel.");
-        }
+    private KmFunction kmFunction;
+
+    TypeParameterConstructor(KmFunction kmFunction) {
+      this.kmFunction = kmFunction;
     }
 
+    private KmTypeAlias kmTypeAlias;
 
-    private static KmEffectType toKmEffectType(KotlinEffectType effectType)
-    {
-        switch(effectType)
-        {
-            case CALLS:             return KmEffectType.CALLS;
-            case RETURNS_CONSTANT:  return KmEffectType.RETURNS_CONSTANT;
-            case RETURNS_NOT_NULL:  return KmEffectType.RETURNS_NOT_NULL;
-            default: throw new UnsupportedOperationException("Encountered unknown enum value for KotlinEffectType.");
-        }
+    TypeParameterConstructor(KmTypeAlias kmTypeAlias) {
+      this.kmTypeAlias = kmTypeAlias;
     }
 
-    private static KmEffectInvocationKind toKmEffectInvocationKind(KotlinEffectInvocationKind invocationKind)
-    {
-        if (invocationKind == null)
-        {
-            return null;
-        }
-        switch(invocationKind)
-        {
-            case AT_MOST_ONCE:  return KmEffectInvocationKind.AT_MOST_ONCE;
-            case EXACTLY_ONCE:  return KmEffectInvocationKind.EXACTLY_ONCE;
-            case AT_LEAST_ONCE: return KmEffectInvocationKind.AT_LEAST_ONCE;
-            default: throw new UnsupportedOperationException("Encountered unknown enum value for KmEffectInvocationKind.");
-        }
+    // Implementations for KotlinTypeParameterVisitor.
+
+    @Override
+    public void visitClassTypeParameter(
+        Clazz clazz,
+        KotlinClassKindMetadata kotlinMetadata,
+        KotlinTypeParameterMetadata kotlinTypeParameterMetadata) {
+      kmTypeParameter = convertTypeParameter(kotlinTypeParameterMetadata);
+
+      visitAnyTypeParameter(clazz, kotlinTypeParameterMetadata);
+
+      kmClass.getTypeParameters().add(kmTypeParameter);
     }
 
+    @Override
+    public void visitPropertyTypeParameter(
+        Clazz clazz,
+        KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
+        KotlinPropertyMetadata kotlinPropertyMetadata,
+        KotlinTypeParameterMetadata kotlinTypeParameterMetadata) {
+      kmTypeParameter = convertTypeParameter(kotlinTypeParameterMetadata);
 
-    private static KmVariance toKmVariance(KotlinTypeVariance variance)
-    {
-        switch(variance)
-        {
-            case IN:        return KmVariance.IN;
-            case INVARIANT: return KmVariance.INVARIANT;
-            case OUT:       return KmVariance.OUT;
-            default:        throw new UnsupportedOperationException("Encountered unknown enum value for KmVariance.");
-        }
+      visitAnyTypeParameter(clazz, kotlinTypeParameterMetadata);
+
+      kmProperty.getTypeParameters().add(kmTypeParameter);
     }
 
+    @Override
+    public void visitFunctionTypeParameter(
+        Clazz clazz,
+        KotlinMetadata kotlinMetadata,
+        KotlinFunctionMetadata kotlinFunctionMetadata,
+        KotlinTypeParameterMetadata kotlinTypeParameterMetadata) {
+      kmTypeParameter = convertTypeParameter(kotlinTypeParameterMetadata);
 
-    private Set<Flag> convertCommonFlags(KotlinCommonFlags flags)
-    {
-        Set<Flag> flagSet = new HashSet<>();
+      visitAnyTypeParameter(clazz, kotlinTypeParameterMetadata);
 
-        if (flags.hasAnnotations) flagSet.add(Flag.HAS_ANNOTATIONS);
-
-        return flagSet;
+      kmFunction.getTypeParameters().add(kmTypeParameter);
     }
 
+    @Override
+    public void visitAliasTypeParameter(
+        Clazz clazz,
+        KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
+        KotlinTypeAliasMetadata kotlinTypeAliasMetadata,
+        KotlinTypeParameterMetadata kotlinTypeParameterMetadata) {
+      kmTypeParameter = convertTypeParameter(kotlinTypeParameterMetadata);
 
-    private Set<Flag> convertVisibilityFlags(KotlinVisibilityFlags flags)
-    {
-        Set<Flag> flagSet = new HashSet<>();
+      visitAnyTypeParameter(clazz, kotlinTypeParameterMetadata);
 
-        if (flags.isInternal)      flagSet.add(Flag.IS_INTERNAL);
-        if (flags.isLocal)         flagSet.add(Flag.IS_LOCAL);
-        if (flags.isPrivate)       flagSet.add(Flag.IS_PRIVATE);
-        if (flags.isProtected)     flagSet.add(Flag.IS_PROTECTED);
-        if (flags.isPublic)        flagSet.add(Flag.IS_PUBLIC);
-        if (flags.isPrivateToThis) flagSet.add(Flag.IS_PRIVATE_TO_THIS);
-
-        return flagSet;
+      kmTypeAlias.getTypeParameters().add(kmTypeParameter);
     }
 
+    // Small helper methods.
+    @Override
+    public void visitAnyTypeParameter(
+        Clazz clazz, KotlinTypeParameterMetadata kotlinTypeParameterMetadata) {
+      kotlinTypeParameterMetadata.upperBoundsAccept(clazz, new TypeConstructor(kmTypeParameter));
 
-    private Set<Flag> convertModalityFlags(KotlinModalityFlags flags)
-    {
-        Set<Flag> flagSet = new HashSet<>();
-
-        if (flags.isAbstract) flagSet.add(Flag.IS_ABSTRACT);
-        if (flags.isFinal)    flagSet.add(Flag.IS_FINAL);
-        if (flags.isOpen)     flagSet.add(Flag.IS_OPEN);
-        if (flags.isSealed)   flagSet.add(Flag.IS_SEALED);
-
-        return flagSet;
+      // Extensions.
+      kotlinTypeParameterMetadata.annotationsAccept(
+          clazz,
+          new AnnotationConstructor(
+              kmAnnotation -> JvmExtensionsKt.getAnnotations(kmTypeParameter).add(kmAnnotation)));
     }
 
+    private static KmTypeParameter convertTypeParameter(
+        KotlinTypeParameterMetadata kotlinTypeParameterMetadata) {
+      KmTypeParameter kmTypeParameter =
+          new KmTypeParameter(
+              kotlinTypeParameterMetadata.name,
+              kotlinTypeParameterMetadata.id,
+              convertTypeVariance(kotlinTypeParameterMetadata.variance));
 
-    private int convertFunctionFlags(KotlinFunctionFlags flags)
-    {
-        Set<Flag> flagSet = new HashSet<>();
+      Attributes.setReified(kmTypeParameter, kotlinTypeParameterMetadata.flags.isReified);
 
-        flagSet.addAll(convertCommonFlags(flags.common));
-        flagSet.addAll(convertVisibilityFlags(flags.visibility));
-        flagSet.addAll(convertModalityFlags(flags.modality));
+      return kmTypeParameter;
+    }
+  }
 
-        if (flags.isDeclaration)  flagSet.add(Flag.Function.IS_DECLARATION);
-        if (flags.isFakeOverride) flagSet.add(Flag.Function.IS_FAKE_OVERRIDE);
-        if (flags.isDelegation)   flagSet.add(Flag.Function.IS_DELEGATION);
-        if (flags.isSynthesized)  flagSet.add(Flag.Function.IS_SYNTHESIZED);
-        if (flags.isOperator)     flagSet.add(Flag.Function.IS_OPERATOR);
-        if (flags.isInfix)        flagSet.add(Flag.Function.IS_INFIX);
-        if (flags.isInline)       flagSet.add(Flag.Function.IS_INLINE);
-        if (flags.isTailrec)      flagSet.add(Flag.Function.IS_TAILREC);
-        if (flags.isExternal)     flagSet.add(Flag.Function.IS_EXTERNAL);
-        if (flags.isSuspend)      flagSet.add(Flag.Function.IS_SUSPEND);
+  /**
+   * This utility class constructs the protobuf (d1 and d2 arrays) for Kotlin file facade (k == 2)
+   * metadata.
+   */
+  private class KotlinFileFacadeConstructor extends KotlinDeclarationContainerConstructor
+      implements KotlinMetadataVisitor {
+    private KmPackage kmPackage;
 
-        return flagsOf(flagSet.toArray(new Flag[0]));
+    KotlinFileFacadeConstructor() {
+      this(new KmPackage());
     }
 
-
-    private int convertTypeFlags(KotlinTypeFlags flags)
-    {
-        Set<Flag> flagSet = new HashSet<>();
-
-        flagSet.addAll(convertCommonFlags(flags.common));
-
-        if (flags.isNullable)          flagSet.add(Flag.Type.IS_NULLABLE);
-        if (flags.isSuspend)           flagSet.add(Flag.Type.IS_SUSPEND);
-        if (flags.isDefinitelyNonNull) flagSet.add(Flag.Type.IS_DEFINITELY_NON_NULL);
-
-        return flagsOf(flagSet.toArray(new Flag[0]));
+    private KotlinFileFacadeConstructor(KmPackage kmPackage) {
+      super(kmPackage);
+      this.kmPackage = kmPackage;
     }
 
+    // Implementations for KotlinMetadataVisitor.
+    @Override
+    public void visitKotlinFileFacadeMetadata(
+        Clazz clazz, KotlinFileFacadeKindMetadata kotlinFileFacadeKindMetadata) {
+      kotlinFileFacadeKindMetadata.propertiesAccept(clazz, this);
+      kotlinFileFacadeKindMetadata.functionsAccept(clazz, this);
+      kotlinFileFacadeKindMetadata.typeAliasesAccept(clazz, this);
 
-    private int convertTypeParameterFlags(KotlinTypeParameterFlags flags)
-    {
-        Set<Flag> flagSet = new HashSet<>();
+      for (KotlinPropertyMetadata propertyMetadata :
+          kotlinFileFacadeKindMetadata.localDelegatedProperties) {
+        JvmExtensionsKt.getLocalDelegatedProperties(kmPackage)
+            .add(convertProperty(clazz, propertyMetadata));
+      }
 
-        flagSet.addAll(convertCommonFlags(flags.common));
+      // Finally store the protobuf contents in the fields of the enclosing class.
+      Metadata metadata =
+          new KotlinClassMetadata.FileFacade(
+                  kmPackage,
+                  new JvmMetadataVersion(version.toArray()),
+                  kotlinFileFacadeKindMetadata.xi)
+              .write();
 
-        if (flags.isReified) flagSet.add(Flag.TypeParameter.IS_REIFIED);
+      metadataKind = metadata.k();
+      metadataVersion = metadata.mv();
+      data1 = metadata.d1();
+      data2 = metadata.d2();
+      extraInt = metadata.xi();
+      extraString = metadata.xs();
+      packageName = metadata.pn();
+    }
+  }
 
-        return flagsOf(flagSet.toArray(new Flag[0]));
+  /**
+   * This utility class constructs the protobuf (d1 and d2 arrays) for Kotlin synthetic class (k ==
+   * 3) metadata.
+   */
+  private class KotlinSyntheticClassConstructor
+      implements KotlinMetadataVisitor, KotlinFunctionVisitor {
+    private KmLambda kmLambda = null;
+
+    KotlinSyntheticClassConstructor() {}
+
+    // Implementations for KotlinMetadataVisitor.
+    @Override
+    public void visitAnyKotlinMetadata(Clazz clazz, KotlinMetadata kotlinMetadata) {}
+
+    @Override
+    public void visitKotlinSyntheticClassMetadata(
+        Clazz clazz, KotlinSyntheticClassKindMetadata kotlinSyntheticClassKindMetadata) {
+
+      if (kotlinSyntheticClassKindMetadata.flavor
+          == KotlinSyntheticClassKindMetadata.Flavor.LAMBDA) {
+        kotlinSyntheticClassKindMetadata.functionsAccept(clazz, this);
+      }
+
+      Metadata metadata =
+          new KotlinClassMetadata.SyntheticClass(
+                  kmLambda,
+                  new JvmMetadataVersion(version.toArray()),
+                  kotlinSyntheticClassKindMetadata.xi)
+              .write();
+
+      metadataKind = metadata.k();
+      metadataVersion = metadata.mv();
+      data1 = metadata.d1();
+      data2 = metadata.d2();
+      extraInt = metadata.xi();
+      extraString = metadata.xs();
+      packageName = metadata.pn();
     }
 
+    // Implementations for KotlinFunctionVisitor.
+    @Override
+    public void visitAnyFunction(
+        Clazz clazz,
+        KotlinMetadata kotlinMetadata,
+        KotlinFunctionMetadata kotlinFunctionMetadata) {}
 
-    private int convertTypeAliasFlags(KotlinTypeAliasFlags flags)
-    {
-        Set<Flag> flagSet = new HashSet<>();
+    @Override
+    public void visitSyntheticFunction(
+        Clazz clazz,
+        KotlinSyntheticClassKindMetadata kotlinSyntheticClassKindMetadata,
+        KotlinFunctionMetadata kotlinFunctionMetadata) {
 
-        flagSet.addAll(convertCommonFlags(flags.common));
-        flagSet.addAll(convertVisibilityFlags(flags.visibility));
+      KmFunction kmFunction = convertFunction(clazz, kotlinFunctionMetadata);
 
-        return flagsOf(flagSet.toArray(new Flag[0]));
+      kotlinFunctionMetadata.valueParametersAccept(
+          clazz, kotlinSyntheticClassKindMetadata, new ValueParameterConstructor(kmFunction));
+      kotlinFunctionMetadata.returnTypeAccept(
+          clazz, kotlinSyntheticClassKindMetadata, new TypeConstructor(kmFunction));
+      kotlinFunctionMetadata.receiverTypeAccept(
+          clazz, kotlinSyntheticClassKindMetadata, new TypeConstructor(kmFunction));
+      kotlinFunctionMetadata.typeParametersAccept(
+          clazz, kotlinSyntheticClassKindMetadata, new TypeParameterConstructor(kmFunction));
+      kotlinFunctionMetadata.versionRequirementAccept(
+          clazz, kotlinSyntheticClassKindMetadata, new VersionRequirementConstructor(kmFunction));
+      kotlinFunctionMetadata.contractsAccept(
+          clazz, kotlinSyntheticClassKindMetadata, new ContractConstructor(kmFunction));
+
+      JvmExtensionsKt.setSignature(
+          kmFunction, convertMethodSignature(kotlinFunctionMetadata.jvmSignature));
+
+      if (kotlinFunctionMetadata.lambdaClassOriginName != null) {
+        JvmExtensionsKt.setLambdaClassOriginName(
+            kmFunction, kotlinFunctionMetadata.lambdaClassOriginName);
+      }
+
+      kmLambda = new KmLambda();
+      kmLambda.setFunction(kmFunction);
+    }
+  }
+
+  /** This utility class constructs the d1 array for Kotlin file facade (k == 2) metadata. */
+  private class KotlinMultiFileFacadeConstructor implements KotlinMetadataVisitor {
+    // Implementations for KotlinMetadataVisitor.
+    @Override
+    public void visitAnyKotlinMetadata(Clazz clazz, KotlinMetadata kotlinMetadata) {}
+
+    @Override
+    public void visitKotlinMultiFileFacadeMetadata(
+        Clazz clazz, KotlinMultiFileFacadeKindMetadata kotlinMultiFileFacadeKindMetadata) {
+      Metadata metadata =
+          new KotlinClassMetadata.MultiFileClassFacade(
+                  kotlinMultiFileFacadeKindMetadata.partClassNames,
+                  new JvmMetadataVersion(version.toArray()),
+                  kotlinMultiFileFacadeKindMetadata.xi)
+              .write();
+
+      metadataKind = metadata.k();
+      metadataVersion = metadata.mv();
+      data1 = metadata.d1();
+      data2 = metadata.d2();
+      extraInt = metadata.xi();
+      extraString = metadata.xs();
+      packageName = metadata.pn();
+    }
+  }
+
+  /**
+   * This utility class constructs the protobuf (d1 and d2 arrays) for Kotlin file facade (k == 2)
+   * metadata.
+   */
+  private class KotlinMultiFilePartConstructor extends KotlinDeclarationContainerConstructor
+      implements KotlinMetadataVisitor {
+    private final KmPackage kmPackage;
+
+    KotlinMultiFilePartConstructor() {
+      this(new KmPackage());
     }
 
-
-    private int convertPropertyFlags(KotlinPropertyFlags flags)
-    {
-        Set<Flag> flagSet = new HashSet<>();
-
-        flagSet.addAll(convertCommonFlags(flags.common));
-        flagSet.addAll(convertVisibilityFlags(flags.visibility));
-        flagSet.addAll(convertModalityFlags(flags.modality));
-
-        if (flags.isDeclared)     flagSet.add(Flag.Property.IS_DECLARATION);
-        if (flags.isFakeOverride) flagSet.add(Flag.Property.IS_FAKE_OVERRIDE);
-        if (flags.isDelegation)   flagSet.add(Flag.Property.IS_DELEGATION);
-        if (flags.isSynthesized)  flagSet.add(Flag.Property.IS_SYNTHESIZED);
-        if (flags.isVar)          flagSet.add(Flag.Property.IS_VAR);
-        if (flags.hasGetter)      flagSet.add(Flag.Property.HAS_GETTER);
-        if (flags.hasSetter)      flagSet.add(Flag.Property.HAS_SETTER);
-        if (flags.isConst)        flagSet.add(Flag.Property.IS_CONST);
-        if (flags.isLateinit)     flagSet.add(Flag.Property.IS_LATEINIT);
-        if (flags.hasConstant)    flagSet.add(Flag.Property.HAS_CONSTANT);
-        if (flags.isExternal)     flagSet.add(Flag.Property.IS_EXTERNAL);
-        if (flags.isDelegated)    flagSet.add(Flag.Property.IS_DELEGATED);
-        if (flags.isExpect)       flagSet.add(Flag.Property.IS_EXPECT);
-
-        return flagsOf(flagSet.toArray(new Flag[0]));
+    private KotlinMultiFilePartConstructor(KmPackage kmPackage) {
+      super(kmPackage);
+      this.kmPackage = kmPackage;
     }
 
+    // Implementations for KotlinMetadataVisitor
+    @Override
+    public void visitKotlinMultiFilePartMetadata(
+        Clazz clazz, KotlinMultiFilePartKindMetadata kotlinMultiFilePartKindMetadata) {
+      kotlinMultiFilePartKindMetadata.propertiesAccept(clazz, this);
+      kotlinMultiFilePartKindMetadata.functionsAccept(clazz, this);
+      kotlinMultiFilePartKindMetadata.typeAliasesAccept(clazz, this);
 
-    private int convertPropertyJvmFlags(KotlinPropertyFlags flags)
-    {
-        return flags.isMovedFromInterfaceCompanion ?
-            flagsOf(JvmFlag.Property.IS_MOVED_FROM_INTERFACE_COMPANION) :
-            0;
+      for (KotlinPropertyMetadata propertyMetadata :
+          kotlinMultiFilePartKindMetadata.localDelegatedProperties) {
+        JvmExtensionsKt.getLocalDelegatedProperties(kmPackage)
+            .add(convertProperty(clazz, propertyMetadata));
+      }
+
+      // Finally store the protobuf contents in the fields of the enclosing class.
+      Metadata metadata =
+          new KotlinClassMetadata.MultiFileClassPart(
+                  kmPackage,
+                  kotlinMultiFilePartKindMetadata.facadeName,
+                  new JvmMetadataVersion(version.toArray()),
+                  kotlinMultiFilePartKindMetadata.xi)
+              .write();
+
+      metadataKind = metadata.k();
+      metadataVersion = metadata.mv();
+      data1 = metadata.d1();
+      data2 = metadata.d2();
+      extraInt = metadata.xi();
+      extraString = metadata.xs();
+      packageName = metadata.pn();
+    }
+  }
+
+  private static class VersionRequirementConstructor implements KotlinVersionRequirementVisitor {
+    private KmVersionRequirement kmVersionRequirement;
+
+    private KmConstructor kmConstructor;
+
+    VersionRequirementConstructor(KmConstructor kmConstructor) {
+      this.kmConstructor = kmConstructor;
     }
 
-    private int convertClassJvmFlags(KotlinClassFlags flags)
-    {
-        Set<Flag> flagSet = new HashSet<>();
+    private KmClass kmClass;
 
-        if (flags.isCompiledInCompatibilityMode) flagSet.add(JvmFlag.Class.IS_COMPILED_IN_COMPATIBILITY_MODE);
-        if (flags.hasMethodBodiesInInterface)    flagSet.add(JvmFlag.Class.HAS_METHOD_BODIES_IN_INTERFACE);
-
-        return flagsOf(flagSet.toArray(new Flag[0]));
-
+    VersionRequirementConstructor(KmClass kmClass) {
+      this.kmClass = kmClass;
     }
 
+    private KmProperty kmProperty;
 
-    private int convertPropertyAccessorFlags(KotlinPropertyAccessorFlags flags)
-    {
-        Set<Flag> flagSet = new HashSet<>();
-
-        flagSet.addAll(convertCommonFlags(flags.common));
-        flagSet.addAll(convertVisibilityFlags(flags.visibility));
-        flagSet.addAll(convertModalityFlags(flags.modality));
-
-        if (! flags.isDefault) flagSet.add(Flag.PropertyAccessor.IS_NOT_DEFAULT);
-        if (flags.isInline)    flagSet.add(Flag.PropertyAccessor.IS_INLINE);
-        if (flags.isExternal)  flagSet.add(Flag.PropertyAccessor.IS_EXTERNAL);
-
-        return flagsOf(flagSet.toArray(new Flag[0]));
+    VersionRequirementConstructor(KmProperty kmProperty) {
+      this.kmProperty = kmProperty;
     }
 
+    private KmFunction kmFunction;
 
-    private int convertValueParameterFlags(KotlinValueParameterFlags flags)
-    {
-        Set<Flag> flagSet = new HashSet<>();
-
-        flagSet.addAll(convertCommonFlags(flags.common));
-
-        if (flags.hasDefaultValue) flagSet.add(Flag.ValueParameter.DECLARES_DEFAULT_VALUE);
-        if (flags.isNoInline)      flagSet.add(Flag.ValueParameter.IS_NOINLINE);
-        if (flags.isCrossInline)   flagSet.add(Flag.ValueParameter.IS_CROSSINLINE);
-
-        return flagsOf(flagSet.toArray(new Flag[0]));
+    VersionRequirementConstructor(KmFunction kmFunction) {
+      this.kmFunction = kmFunction;
     }
 
+    private KmTypeAlias kmTypeAlias;
 
-    private int convertEffectExpressionFlags(KotlinEffectExpressionFlags flags)
-    {
-        Set<Flag> flagSet = new HashSet<>();
-
-        if (flags.isNullCheckPredicate) flagSet.add(Flag.EffectExpression.IS_NULL_CHECK_PREDICATE);
-        if (flags.isNegated)            flagSet.add(Flag.EffectExpression.IS_NEGATED);
-
-        return flagsOf(flagSet.toArray(new Flag[0]));
+    VersionRequirementConstructor(KmTypeAlias kmTypeAlias) {
+      this.kmTypeAlias = kmTypeAlias;
     }
+
+    // Implementations for KotlinVersionRequirementVisitor.
+
+    @Override
+    public void visitClassVersionRequirement(
+        Clazz clazz,
+        KotlinMetadata kotlinMetadata,
+        KotlinVersionRequirementMetadata kotlinVersionRequirementMetadata) {
+      kmVersionRequirement = new KmVersionRequirement();
+      visitAnyVersionRequirement(clazz, kotlinVersionRequirementMetadata);
+
+      kmClass.getVersionRequirements().add(kmVersionRequirement);
+    }
+
+    @Override
+    public void visitConstructorVersionRequirement(
+        Clazz clazz,
+        KotlinMetadata kotlinMetadata,
+        KotlinConstructorMetadata kotlinConstructorMetadata,
+        KotlinVersionRequirementMetadata kotlinVersionRequirementMetadata) {
+      kmVersionRequirement = new KmVersionRequirement();
+      visitAnyVersionRequirement(clazz, kotlinVersionRequirementMetadata);
+
+      kmConstructor.getVersionRequirements().add(kmVersionRequirement);
+    }
+
+    @Override
+    public void visitPropertyVersionRequirement(
+        Clazz clazz,
+        KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
+        KotlinPropertyMetadata kotlinPropertyMetadata,
+        KotlinVersionRequirementMetadata kotlinVersionRequirementMetadata) {
+      kmVersionRequirement = new KmVersionRequirement();
+      visitAnyVersionRequirement(clazz, kotlinVersionRequirementMetadata);
+
+      kmProperty.getVersionRequirements().add(kmVersionRequirement);
+    }
+
+    @Override
+    public void visitFunctionVersionRequirement(
+        Clazz clazz,
+        KotlinMetadata kotlinMetadata,
+        KotlinFunctionMetadata kotlinFunctionMetadata,
+        KotlinVersionRequirementMetadata kotlinVersionRequirementMetadata) {
+      kmVersionRequirement = new KmVersionRequirement();
+      visitAnyVersionRequirement(clazz, kotlinVersionRequirementMetadata);
+
+      kmFunction.getVersionRequirements().add(kmVersionRequirement);
+    }
+
+    @Override
+    public void visitTypeAliasVersionRequirement(
+        Clazz clazz,
+        KotlinMetadata kotlinMetadata,
+        KotlinTypeAliasMetadata kotlinTypeAliasMetadata,
+        KotlinVersionRequirementMetadata kotlinVersionRequirementMetadata) {
+      kmVersionRequirement = new KmVersionRequirement();
+      visitAnyVersionRequirement(clazz, kotlinVersionRequirementMetadata);
+
+      kmTypeAlias.getVersionRequirements().add(kmVersionRequirement);
+    }
+
+    // Small helper methods.
+    @Override
+    public void visitAnyVersionRequirement(
+        Clazz clazz, KotlinVersionRequirementMetadata kotlinVersionRequirementMetadata) {
+
+      switch (kotlinVersionRequirementMetadata.kind) {
+        case API_VERSION:
+          kmVersionRequirement.kind = KmVersionRequirementVersionKind.API_VERSION;
+          break;
+        case COMPILER_VERSION:
+          kmVersionRequirement.kind = KmVersionRequirementVersionKind.COMPILER_VERSION;
+          break;
+        case LANGUAGE_VERSION:
+          kmVersionRequirement.kind = KmVersionRequirementVersionKind.LANGUAGE_VERSION;
+          break;
+        case UNKNOWN:
+          kmVersionRequirement.kind = KmVersionRequirementVersionKind.UNKNOWN;
+          break;
+        default:
+          throw new UnsupportedOperationException(
+              "Encountered unknown enum value for KotlinVersionRequirementVersionKind.");
+      }
+
+      switch (kotlinVersionRequirementMetadata.level) {
+        case ERROR:
+          kmVersionRequirement.level = KmVersionRequirementLevel.ERROR;
+          break;
+        case HIDDEN:
+          kmVersionRequirement.level = KmVersionRequirementLevel.HIDDEN;
+          break;
+        case WARNING:
+          kmVersionRequirement.level = KmVersionRequirementLevel.WARNING;
+          break;
+        default:
+          throw new UnsupportedOperationException(
+              "Encountered unknown enum value for KotlinVersionRequirementLevel.");
+      }
+
+      kmVersionRequirement.setErrorCode(kotlinVersionRequirementMetadata.errorCode);
+      kmVersionRequirement.setMessage(kotlinVersionRequirementMetadata.message);
+
+      KmVersion kmVersion =
+          new KmVersion(
+              kotlinVersionRequirementMetadata.major,
+              kotlinVersionRequirementMetadata.minor,
+              kotlinVersionRequirementMetadata.patch);
+      kmVersionRequirement.setVersion(kmVersion);
+    }
+  }
+
+  // Conversion helper methods.
+
+  private static JvmMethodSignature convertMethodSignature(MethodSignature methodSignature) {
+    if (methodSignature == null) {
+      return null;
+    }
+
+    return new JvmMethodSignature(methodSignature.method, methodSignature.descriptor.toString());
+  }
+
+  private static KmVariance convertTypeVariance(KotlinTypeVariance typeVariance) {
+    switch (typeVariance) {
+      case IN:
+        return KmVariance.IN;
+      case INVARIANT:
+        return KmVariance.INVARIANT;
+      case OUT:
+        return KmVariance.OUT;
+      default:
+        throw new UnsupportedOperationException("Encountered unknown enum value for KmVariance.");
+    }
+  }
+
+  // Flag conversion helper methods.
+
+  private static Visibility convertVisibilityFlags(KotlinVisibilityFlags visibilityFlags) {
+    if (visibilityFlags.isInternal) {
+      return Visibility.INTERNAL;
+    }
+    if (visibilityFlags.isLocal) {
+      return Visibility.LOCAL;
+    }
+    if (visibilityFlags.isPrivate) {
+      return Visibility.PRIVATE;
+    }
+    if (visibilityFlags.isProtected) {
+      return Visibility.PROTECTED;
+    }
+    if (visibilityFlags.isPublic) {
+      return Visibility.PUBLIC;
+    }
+    // last option: visibilityFlags.isPrivateToThis
+    else {
+      return Visibility.PRIVATE_TO_THIS;
+    }
+  }
+
+  private static Modality convertModalityFlags(KotlinModalityFlags flags) {
+    if (flags.isAbstract) {
+      return Modality.ABSTRACT;
+    }
+    if (flags.isFinal) {
+      return Modality.FINAL;
+    }
+    if (flags.isOpen) {
+      return Modality.OPEN;
+    }
+    // last option: flags.isSealed
+    else {
+      return Modality.SEALED;
+    }
+  }
+
+  private static KmFunction convertFunction(Clazz clazz, KotlinFunctionMetadata functionMetadata) {
+    KmFunction kmFunction = new KmFunction(functionMetadata.name);
+
+    KotlinFunctionFlags flags = functionMetadata.flags;
+    Attributes.setVisibility(kmFunction, convertVisibilityFlags(flags.visibility));
+    Attributes.setModality(kmFunction, convertModalityFlags(flags.modality));
+
+    if (flags.isDeclaration) {
+      Attributes.setKind(kmFunction, MemberKind.DECLARATION);
+    }
+    if (flags.isFakeOverride) {
+      Attributes.setKind(kmFunction, MemberKind.FAKE_OVERRIDE);
+    }
+    if (flags.isDelegation) {
+      Attributes.setKind(kmFunction, MemberKind.DELEGATION);
+    }
+    if (flags.isSynthesized) {
+      Attributes.setKind(kmFunction, MemberKind.SYNTHESIZED);
+    }
+
+    functionMetadata.annotationsAccept(
+        clazz,
+        new AnnotationConstructor(kmAnnotation -> kmFunction.getAnnotations().add(kmAnnotation)));
+
+    Attributes.setHasAnnotations(kmFunction, flags.hasAnnotations);
+    Attributes.setOperator(kmFunction, flags.isOperator);
+    Attributes.setInfix(kmFunction, flags.isInfix);
+    Attributes.setInline(kmFunction, flags.isInline);
+    Attributes.setTailrec(kmFunction, flags.isTailrec);
+    Attributes.setExternal(kmFunction, flags.isExternal);
+    Attributes.setSuspend(kmFunction, flags.isSuspend);
+
+    return kmFunction;
+  }
+
+  private static KmProperty convertProperty(Clazz clazz, KotlinPropertyMetadata propertyMetadata) {
+    KmProperty kmProperty = new KmProperty(propertyMetadata.name);
+
+    KotlinPropertyFlags flags = propertyMetadata.flags;
+    Attributes.setVisibility(kmProperty, convertVisibilityFlags(flags.visibility));
+    Attributes.setModality(kmProperty, convertModalityFlags(flags.modality));
+
+    if (flags.isDeclared) {
+      Attributes.setKind(kmProperty, MemberKind.DECLARATION);
+    }
+    if (flags.isFakeOverride) {
+      Attributes.setKind(kmProperty, MemberKind.FAKE_OVERRIDE);
+    }
+    if (flags.isDelegation) {
+      Attributes.setKind(kmProperty, MemberKind.DELEGATION);
+    }
+    if (flags.isSynthesized) {
+      Attributes.setKind(kmProperty, MemberKind.SYNTHESIZED);
+    }
+
+    Attributes.setHasAnnotations(kmProperty, flags.hasAnnotations);
+    Attributes.setVar(kmProperty, flags.isVar);
+    Attributes.setConst(kmProperty, flags.isConst);
+    Attributes.setLateinit(kmProperty, flags.isLateinit);
+    Attributes.setHasConstant(kmProperty, flags.hasConstant);
+    Attributes.setExternal(kmProperty, flags.isExternal);
+    Attributes.setDelegated(kmProperty, flags.isDelegated);
+    Attributes.setExpect(kmProperty, flags.isExpect);
+
+    propertyMetadata.annotationsAccept(
+        clazz,
+        new AnnotationConstructor(kmAnnotation -> kmProperty.getAnnotations().add(kmAnnotation)));
+    propertyMetadata.annotationsAccept(
+        clazz,
+        new AnnotationConstructor(
+            kmAnnotation -> kmProperty.getBackingFieldAnnotations().add(kmAnnotation)));
+    propertyMetadata.annotationsAccept(
+        clazz,
+        new AnnotationConstructor(
+            kmAnnotation -> kmProperty.getDelegateFieldAnnotations().add(kmAnnotation)));
+    propertyMetadata.annotationsAccept(
+        clazz,
+        new AnnotationConstructor(
+            kmAnnotation ->
+                kmProperty.getExtensionReceiverParameterAnnotations().add(kmAnnotation)));
+
+    if (propertyMetadata.setterMetadata != null) {
+      KmPropertyAccessorAttributes kmPropertyAccessorAttributes =
+          new KmPropertyAccessorAttributes();
+
+      Attributes.setHasAnnotations(
+          kmPropertyAccessorAttributes, propertyMetadata.setterMetadata.hasAnnotations);
+      Attributes.setVisibility(
+          kmPropertyAccessorAttributes,
+          convertVisibilityFlags(propertyMetadata.setterMetadata.visibility));
+      Attributes.setModality(
+          kmPropertyAccessorAttributes,
+          convertModalityFlags(propertyMetadata.setterMetadata.modality));
+
+      propertyMetadata.setterMetadata.annotationsAccept(
+          clazz,
+          new AnnotationConstructor(
+              kmAnnotation -> kmPropertyAccessorAttributes.getAnnotations().add(kmAnnotation)));
+
+      Attributes.setNotDefault(
+          kmPropertyAccessorAttributes, !propertyMetadata.setterMetadata.isDefault);
+      Attributes.setInline(kmPropertyAccessorAttributes, propertyMetadata.setterMetadata.isInline);
+      Attributes.setExternal(
+          kmPropertyAccessorAttributes, propertyMetadata.setterMetadata.isExternal);
+
+      kmProperty.setSetter(kmPropertyAccessorAttributes);
+    }
+
+    if (propertyMetadata.getterMetadata != null) {
+      KmPropertyAccessorAttributes kmPropertyAccessorAttributes = kmProperty.getGetter();
+
+      Attributes.setVisibility(
+          kmPropertyAccessorAttributes,
+          convertVisibilityFlags(propertyMetadata.getterMetadata.visibility));
+      Attributes.setModality(
+          kmPropertyAccessorAttributes,
+          convertModalityFlags(propertyMetadata.getterMetadata.modality));
+
+      propertyMetadata.getterMetadata.annotationsAccept(
+          clazz,
+          new AnnotationConstructor(
+              kmAnnotation -> kmPropertyAccessorAttributes.getAnnotations().add(kmAnnotation)));
+
+      Attributes.setHasAnnotations(
+          kmPropertyAccessorAttributes, propertyMetadata.getterMetadata.hasAnnotations);
+      Attributes.setNotDefault(
+          kmPropertyAccessorAttributes, !propertyMetadata.getterMetadata.isDefault);
+      Attributes.setInline(kmPropertyAccessorAttributes, propertyMetadata.getterMetadata.isInline);
+      Attributes.setExternal(
+          kmPropertyAccessorAttributes, propertyMetadata.getterMetadata.isExternal);
+    }
+
+    return kmProperty;
+  }
 }

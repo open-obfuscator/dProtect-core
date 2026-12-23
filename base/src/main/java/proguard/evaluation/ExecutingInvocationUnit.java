@@ -18,21 +18,43 @@
 
 package proguard.evaluation;
 
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Map;
+import static proguard.classfile.AccessConstants.FINAL;
+import static proguard.classfile.AccessConstants.STATIC;
+import static proguard.classfile.ClassConstants.FIELD_NAME_TYPE;
+import static proguard.classfile.ClassConstants.NAME_JAVA_LANG_CLASS;
+import static proguard.classfile.TypeConstants.BOOLEAN;
+import static proguard.classfile.TypeConstants.BYTE;
+import static proguard.classfile.TypeConstants.CHAR;
+import static proguard.classfile.TypeConstants.DOUBLE;
+import static proguard.classfile.TypeConstants.FLOAT;
+import static proguard.classfile.TypeConstants.INT;
+import static proguard.classfile.TypeConstants.LONG;
+import static proguard.classfile.TypeConstants.SHORT;
+import static proguard.classfile.TypeConstants.VOID;
+import static proguard.classfile.util.ClassUtil.isExtendable;
+import static proguard.classfile.util.ClassUtil.isInternalPrimitiveType;
+
+import java.lang.reflect.Array;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.List;
 import java.util.Objects;
-import java.util.Set;
+import java.util.Optional;
+import java.util.function.Predicate;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import proguard.analysis.datastructure.callgraph.Call;
+import proguard.analysis.datastructure.CodeLocation;
 import proguard.analysis.datastructure.callgraph.ConcreteCall;
+import proguard.classfile.ClassPool;
 import proguard.classfile.Clazz;
 import proguard.classfile.Field;
+import proguard.classfile.LibraryClass;
+import proguard.classfile.LibraryField;
 import proguard.classfile.Member;
-import proguard.classfile.Method;
+import proguard.classfile.MethodSignature;
 import proguard.classfile.ProgramClass;
 import proguard.classfile.ProgramField;
 import proguard.classfile.attribute.Attribute;
@@ -50,855 +72,753 @@ import proguard.classfile.constant.visitor.ConstantVisitor;
 import proguard.classfile.util.ClassUtil;
 import proguard.classfile.visitor.MemberAccessFilter;
 import proguard.classfile.visitor.MemberVisitor;
-import proguard.classfile.visitor.ReturnClassExtractor;
-import proguard.evaluation.value.IdentifiedReferenceValue;
-import proguard.evaluation.value.ParticularReferenceValue;
+import proguard.evaluation.executor.Executor;
+import proguard.evaluation.executor.MethodExecutionInfo;
+import proguard.evaluation.executor.StringReflectionExecutor;
 import proguard.evaluation.value.ReferenceValue;
-import proguard.evaluation.value.ReflectiveMethodCallUtil;
 import proguard.evaluation.value.Value;
 import proguard.evaluation.value.ValueFactory;
-
-import java.lang.reflect.InvocationTargetException;
-import java.util.function.BiFunction;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
-
-import static proguard.classfile.AccessConstants.FINAL;
-import static proguard.classfile.AccessConstants.STATIC;
-import static proguard.classfile.ClassConstants.METHOD_NAME_INIT;
-import static proguard.classfile.ClassConstants.NAME_JAVA_LANG_STRING;
-import static proguard.classfile.ClassConstants.NAME_JAVA_LANG_STRING_BUFFER;
-import static proguard.classfile.ClassConstants.NAME_JAVA_LANG_STRING_BUILDER;
-import static proguard.classfile.ClassConstants.TYPE_JAVA_LANG_STRING;
-import static proguard.classfile.TypeConstants.BOOLEAN;
-import static proguard.classfile.TypeConstants.BYTE;
-import static proguard.classfile.TypeConstants.CHAR;
-import static proguard.classfile.TypeConstants.DOUBLE;
-import static proguard.classfile.TypeConstants.FLOAT;
-import static proguard.classfile.TypeConstants.INT;
-import static proguard.classfile.TypeConstants.LONG;
-import static proguard.classfile.TypeConstants.SHORT;
-import static proguard.classfile.TypeConstants.VOID;
-import static proguard.classfile.util.ClassUtil.externalClassName;
-import static proguard.classfile.util.ClassUtil.isInternalPrimitiveType;
-import static proguard.classfile.util.ClassUtil.isNullOrFinal;
-import static proguard.evaluation.value.BasicValueFactory.UNKNOWN_VALUE;
-import static proguard.evaluation.value.ReflectiveMethodCallUtil.callMethod;
+import proguard.evaluation.value.object.AnalyzedObject;
+import proguard.evaluation.value.object.AnalyzedObjectFactory;
+import proguard.evaluation.value.object.model.ClassModel;
+import proguard.evaluation.value.object.model.Model;
+import proguard.util.PartialEvaluatorUtils;
 
 /**
- * <p>This {@link ExecutingInvocationUnit} reflectively executes the method calls it visits on a given
- * {@link ParticularReferenceValue}.</p>
+ * This {@link InvocationUnit} is capable of executing the invoked methods with particular values as
+ * parameters.
  *
- * <p>After the (reflective) execution of method, it also takes care to replace values on stack/variables
- * if needed. This needs to be done, as the PartialEvaluator treats all entries on stack/variables as immutable, and assumes that every change creates a new object.</p>
+ * <p>If a method has a return value, this value is determined and supplied as a particular {@link
+ * Value}. Methods that operate on an instance are able to modify the calling instance. For such
+ * methods, references in the stack and variables to that instance are replaced with the modified
+ * one. This also applies to constructors.
  *
- * <p>Before a method call, the stack/variables can contain multiple references to the same object. If the
- * method call then creates a new Variable (representing an updated object), we need to update all references to this new Variable.</p>
+ * <p>This class is responsible for creating the final particular {@link Value}s for methods that
+ * were handled without errors and creating fallback values in case the method could not be handled.
+ * It also performs the action of replacing references of instances that changed in the stack and
+ * variables if needed. This is however limited as we only update the instance if it was modified
+ * and ignores all other parameters which might have changed too.
  *
- * <p>There are some methods which always return a new object when the method is actually executed in the
- * JVM (e.g. StringBuilder.toString). For such method calls, we never update the stack/variables (Denylist, Case 1)</p>
- *
- * <p>For certain methods (e.g. the Constructor), we always need to replace the value on stack/variables
- * (Allowlist, Case 3)</p>
- *
- * <p>In all other cases, we assume the underlying object was changed if the returned value is of the same
- * type as the called upon instance. This is an approximation, which works well for Strings, StringBuffer, StringBuilder (Approximation, Case 3)</p>
- *
- * @author Dennis Titze
+ * <p>An {@link ExecutingInvocationUnit} delegates the acquisition of method results and certain
+ * other decisions (e.g. whether replacing references in the stack and variables is needed) to its
+ * {@link Executor}s. Per default, an instance of this class will have access to a {@link
+ * StringReflectionExecutor} that handles methods of {@link String}, {@link StringBuilder} and
+ * {@link StringBuffer}. The {@link Builder}, allows for disabling the default {@link
+ * StringReflectionExecutor} and adding other {@link Executor}s.
  */
-public class ExecutingInvocationUnit
-    extends BasicInvocationUnit
-{
+public class ExecutingInvocationUnit extends BasicInvocationUnit {
+  private static final Logger log = LogManager.getLogger(ExecutingInvocationUnit.class);
+  @NotNull private final ClassPool programClassPool;
+  @NotNull private final ClassPool libraryClassPool;
+  @Nullable private Value[] parameters;
+  private final boolean enableSameInstanceIdApproximation;
+  private final boolean allowNonFinalConstants;
 
-    public static boolean DEBUG = System.getProperty("eiu") != null;
+  /** Data structure for mapping method signatures onto responsible executors. */
+  private final ExecutorLookup executorLookup;
 
-    // Used to store the parameters for one method call.
-    private static final Logger                   log = LogManager.getLogger(ExecutingInvocationUnit.class);
-    @Nullable
-    private              Value[]                  parameters;
-    private final        Map<String, Set<String>> alwaysReturnsNewInstance;
-    private final        Map<String, Set<String>> alwaysModifiesInstance;
-    private final        boolean                  enableSameInstanceIdApproximation;
+  /** Creates an {@link ExecutingInvocationUnit}. */
+  protected ExecutingInvocationUnit(
+      @NotNull ClassPool programClassPool,
+      @NotNull ClassPool libraryClassPool,
+      ValueFactory valueFactory,
+      boolean enableSameInstanceIdApproximation,
+      boolean allowNonFinalConstants,
+      List<Executor> registeredExecutors) {
+    super(valueFactory);
+    this.programClassPool = programClassPool;
+    this.libraryClassPool = libraryClassPool;
+    this.enableSameInstanceIdApproximation = enableSameInstanceIdApproximation;
+    this.allowNonFinalConstants = allowNonFinalConstants;
+    this.executorLookup = new ExecutorLookup(registeredExecutors);
+  }
+
+  /** Builds an {@link ExecutingInvocationUnit}. */
+  public static class Builder {
+    @NotNull private final ClassPool programClassPool;
+    @NotNull private final ClassPool libraryClassPool;
+    protected boolean enableSameInstanceIdApproximation = false;
+    protected boolean useDefaultStringReflectionExecutor = true;
+    private boolean allowNonFinalConstants = false;
+    protected List<Executor.Builder<?>> registeredExecutorBuilders = new ArrayList<>();
+
+    public Builder(@NotNull ClassPool programClassPool, @NotNull ClassPool libraryClassPool) {
+      this.programClassPool = programClassPool;
+      this.libraryClassPool = libraryClassPool;
+    }
 
     /**
-     * Creates an invocation unit resolving the methods from the specified classes via reflection.
+     * For methods that are not supported by any executor, decide, whether a method with matching
+     * return and instance types should be treated as a method which returns its instance. In such a
+     * case, setting this flag to true will result in no new ID being created for the return value.
      *
-     * @param valueFactory                      a value factory
-     * @param alwaysReturnsNewInstance          a mapping from class name to method name of methods that the invocation unit will assume to always return a new reference
-     * @param alwaysModifiesInstance            a mapping from class name to method name of methods that the invocation unit will assume to modify the calling instance
-     * @param enableSameInstanceIdApproximation whether the invocation unit will assume for classes not supported for execution that they might return the same reference of the calling
-     *                                          instance if their types match
+     * @param enableSameInstanceIdApproximation whether the approximation should be enabled.
      */
-    protected ExecutingInvocationUnit(ValueFactory             valueFactory,
-                                      Map<String, Set<String>> alwaysReturnsNewInstance,
-                                      Map<String, Set<String>> alwaysModifiesInstance,
-                                      boolean                  enableSameInstanceIdApproximation)
-    {
-        super(valueFactory);
-        this.enableSameInstanceIdApproximation = enableSameInstanceIdApproximation;
-        this.alwaysReturnsNewInstance = alwaysReturnsNewInstance;
-        this.alwaysModifiesInstance = alwaysModifiesInstance;
-    }
-
-    @Deprecated
-    /**
-     * Deprecated constructor, use {@link proguard.evaluation.ExecutingInvocationUnit.Builder}.
-     */
-    public ExecutingInvocationUnit(ValueFactory valueFactory)
-    {
-        this(valueFactory,
-             Builder.alwaysReturnsNewInstanceDefault(),
-             Collections.emptyMap(),
-             false);
+    public Builder setEnableSameInstanceIdApproximation(boolean enableSameInstanceIdApproximation) {
+      this.enableSameInstanceIdApproximation = enableSameInstanceIdApproximation;
+      return this;
     }
 
     /**
-     * Builds an {@link ExecutingInvocationUnit}.
+     * By default, the ExecutingInvocationUnit will read constant value attributes from static final
+     * fields. This method allows for reading constant value attributes from non-final static fields
+     * as well.
+     *
+     * @param allowNonFinalConstants whether reading from non-final constants should be enabled.
      */
-    public static class Builder
-    {
+    public Builder setAllowNonFinalConstants(boolean allowNonFinalConstants) {
+      this.allowNonFinalConstants = allowNonFinalConstants;
+      return this;
+    }
 
-        protected Map<String, Set<String>> alwaysReturnsNewInstance          = alwaysReturnsNewInstanceDefault();
-        protected Map<String, Set<String>> alwaysModifiesInstance            = Collections.emptyMap();
-        protected boolean                  enableSameInstanceIdApproximation = false;
+    /**
+     * Add an {@link Executor} to be considered by the {@link ExecutingInvocationUnit} when trying
+     * to analyze a method call.
+     *
+     * <p>N.B.: If a method is supported by different executors the first one added gets priority.
+     * If {@link
+     * proguard.evaluation.ExecutingInvocationUnit.Builder#useDefaultStringReflectionExecutor(boolean)}
+     * is not set to <code>false</code> the default {@link StringReflectionExecutor} has the highest
+     * priority.
+     *
+     * @param executor A {@link Executor.Builder} of the {@link Executor} to be added.
+     */
+    public Builder addExecutor(Executor.Builder<?> executor) {
+      registeredExecutorBuilders.add(executor);
+      return this;
+    }
 
-        /**
-         * @param valueFactory a value factory
-         * @return the build {@link ExecutingInvocationUnit}
+    /**
+     * Add multiple {@link Executor}s to be considered by the {@link ExecutingInvocationUnit} when
+     * trying to analyze a method call.
+     *
+     * <p>N.B.: If a method is supported by different executors the first one added gets priority.
+     * If {@link
+     * proguard.evaluation.ExecutingInvocationUnit.Builder#useDefaultStringReflectionExecutor(boolean)}
+     * is not set to <code>false</code> the default {@link StringReflectionExecutor} has the highest
+     * priority.
+     *
+     * @param executors {@link Executor.Builder}s of the {@link Executor}s to be added.
+     */
+    public Builder addExecutors(Executor.Builder<?>... executors) {
+      registeredExecutorBuilders.addAll(Arrays.asList(executors));
+      return this;
+    }
+
+    /**
+     * Set this flag to false if the {@link ExecutingInvocationUnit} should not use {@link
+     * StringReflectionExecutor} by default.
+     *
+     * @param useDefaultStringReflectionExecutor whether a default {@link StringReflectionExecutor}
+     *     should be used.
+     */
+    public Builder useDefaultStringReflectionExecutor(boolean useDefaultStringReflectionExecutor) {
+      this.useDefaultStringReflectionExecutor = useDefaultStringReflectionExecutor;
+      return this;
+    }
+
+    /**
+     * Build the {@link ExecutingInvocationUnit} defined by this builder instance.
+     *
+     * @param valueFactory The {@link ValueFactory} responsible for creating result values.
+     * @return The built {@link ExecutingInvocationUnit}
+     */
+    public ExecutingInvocationUnit build(ValueFactory valueFactory) {
+      List<Executor> registeredExecutors = new ArrayList<>();
+
+      if (useDefaultStringReflectionExecutor) {
+        registeredExecutors.add(new StringReflectionExecutor.Builder(libraryClassPool).build());
+      }
+
+      registeredExecutorBuilders.stream()
+          .map(Executor.Builder::build)
+          .forEach(registeredExecutors::add);
+
+      return new ExecutingInvocationUnit(
+          programClassPool,
+          libraryClassPool,
+          valueFactory,
+          enableSameInstanceIdApproximation,
+          allowNonFinalConstants,
+          registeredExecutors);
+    }
+
+    /**
+     * Build the {@link ExecutingInvocationUnit} defined by this builder instance, do not add the
+     * default executor even if otherwise specified.
+     *
+     * @param valueFactory The {@link ValueFactory} responsible for creating result values.
+     * @return The built {@link ExecutingInvocationUnit}
+     */
+    public ExecutingInvocationUnit buildWithoutDefaults(ValueFactory valueFactory) {
+
+      List<Executor> registeredExecutors = new ArrayList<>();
+
+      registeredExecutorBuilders.stream()
+          .map(Executor.Builder::build)
+          .forEach(registeredExecutors::add);
+
+      return new ExecutingInvocationUnit(
+          programClassPool,
+          libraryClassPool,
+          valueFactory,
+          enableSameInstanceIdApproximation,
+          allowNonFinalConstants,
+          registeredExecutors);
+    }
+  }
+
+  @Override
+  public void visitAnyMethodrefConstant(Clazz clazz, AnyMethodrefConstant anyMethodrefConstant) {
+    try {
+      super.visitAnyMethodrefConstant(clazz, anyMethodrefConstant);
+    } finally {
+      this.parameters = null;
+    }
+  }
+
+  // Overrides for BasicInvocationUnit
+
+  @Override
+  public void setMethodParameterValue(
+      Clazz clazz, AnyMethodrefConstant anyMethodrefConstant, int parameterIndex, Value value) {
+    if (parameters == null) {
+      // This is the first invocation of setMethodParameterValue for this method.
+      String type = anyMethodrefConstant.getType(clazz);
+      int parameterCount = ClassUtil.internalMethodParameterCount(type, isStatic);
+      parameters = new Value[parameterCount];
+    }
+    parameters[parameterIndex] = value;
+  }
+
+  @Override
+  public boolean methodMayHaveSideEffects(
+      Clazz clazz, AnyMethodrefConstant anyMethodrefConstant, String returnType) {
+    // Only execute methods which have at least one parameter.
+    // If the method is a static method, this means that at least one parameter is set,
+    // if the method is an instance call, at least the instance needs to be set.
+    // Static calls without parameters will not be called, as the side effects of those cannot
+    // currently be tracked.
+    return parameters != null && parameters.length > 0;
+  }
+
+  @Override
+  public Value getMethodReturnValue(
+      Clazz clazz, AnyMethodrefConstant anyMethodrefConstant, String returnType) {
+    if (anyMethodrefConstant.referencedMethod == null) {
+      return super.getMethodReturnValue(clazz, anyMethodrefConstant, returnType);
+    }
+
+    if (!isStatic && parameters == null) {
+      log.error("Parameters unexpectedly null for non-static method");
+      return super.getMethodReturnValue(clazz, anyMethodrefConstant, returnType);
+    }
+
+    MethodExecutionInfo methodInfo =
+        new MethodExecutionInfo(
+            programClassPool,
+            libraryClassPool,
+            anyMethodrefConstant,
+            null,
+            parameters == null ? new Value[0] : parameters);
+    Executor executor = executorLookup.lookupExecutor(methodInfo);
+
+    MethodResult result = executeMethod(executor, methodInfo);
+
+    // If side effects happened on any identified value, update stack and variables with them
+    applySideEffects(result);
+
+    if (methodInfo.returnsVoid()) {
+      return null;
+    }
+
+    if (!result.isReturnValuePresent()) {
+      throw new IllegalStateException(
+          "The return value is not present for a method not returning void");
+    }
+
+    return result.getReturnValue();
+  }
+
+  private void applySideEffects(MethodResult result) {
+    List<Value> valuesWithSideEffects = new ArrayList<>();
+
+    if (result.isInstanceUpdated()) {
+      getUpdatedInstance(result).ifPresent(valuesWithSideEffects::add);
+    }
+
+    if (result.isAnyParameterUpdated()) {
+      valuesWithSideEffects.addAll(getUpdatedParameters(result));
+    }
+
+    for (Value replacingValue : valuesWithSideEffects) {
+      if (!replacingValue.isSpecific()) {
+        throw new IllegalStateException("Can't identify a non specific value");
+      }
+
+      Object replaceId =
+          PartialEvaluatorUtils.getIdFromSpecificReferenceValue(replacingValue.referenceValue());
+
+      Predicate<Value> predicate =
+          (value) ->
+              value instanceof ReferenceValue
+                  && value.isSpecific()
+                  && Objects.equals(
+                      PartialEvaluatorUtils.getIdFromSpecificReferenceValue(value.referenceValue()),
+                      replaceId);
+
+      variables.replaceReferencesIf(predicate, x -> replacingValue);
+      stack.replaceReferencesIf(predicate, x -> replacingValue);
+    }
+  }
+
+  private Optional<Value> getUpdatedInstance(MethodResult result) {
+    ReferenceValue updatedInstance = result.getUpdatedInstance();
+    ReferenceValue oldInstance = (ReferenceValue) parameters[0];
+    // We log an error if a new instance id is assigned, but it's allowed for the method call to
+    // assign a new id to a non-identified value
+    if (updatedInstance.isSpecific()
+        && oldInstance.isSpecific()
+        && !PartialEvaluatorUtils.getIdFromSpecificReferenceValue(updatedInstance)
+            .equals(PartialEvaluatorUtils.getIdFromSpecificReferenceValue(oldInstance))) {
+      log.error(
+          "The updated instance has unexpectedly a different identifier from the calling instance");
+      return Optional.empty();
+    } else {
+      return Optional.of(result.getUpdatedInstance());
+    }
+  }
+
+  private Collection<Value> getUpdatedParameters(MethodResult result) {
+    Collection<Value> toReturn = new ArrayList<>();
+
+    List<Value> updatedParameters = result.getUpdatedParameters();
+    int firstParameterIndex = isStatic ? 0 : 1;
+    for (int i = 0; i < updatedParameters.size(); i++) {
+      Value updatedParameter = updatedParameters.get(i);
+      if (updatedParameter != null) {
+        Value oldParameter = parameters[i + firstParameterIndex];
+        if (!updatedParameter.isSpecific() || !oldParameter.isSpecific()) {
+          throw new IllegalStateException(
+              "An updated parameter was provided but either it or the original parameter are not specific");
+        }
+        Object updatedId =
+            PartialEvaluatorUtils.getIdFromSpecificReferenceValue(
+                updatedParameter.referenceValue());
+        Object oldId =
+            PartialEvaluatorUtils.getIdFromSpecificReferenceValue(oldParameter.referenceValue());
+        if (!oldId.equals(updatedId)) {
+          log.error(
+              "The updated parameter has unexpectedly a different identifier from its original value");
+        } else {
+          toReturn.add(updatedParameter);
+        }
+      }
+    }
+
+    return toReturn;
+  }
+
+  /**
+   * Execute the method given by a {@link ConcreteCall}. See {@link
+   * ExecutingInvocationUnit#executeMethod(Executor, MethodExecutionInfo)}
+   *
+   * @param call The concrete call.
+   * @param parameters The calling parameters.
+   * @return The method result value.
+   */
+  public MethodResult executeMethod(ConcreteCall call, Value... parameters) {
+    MethodExecutionInfo methodInfo =
+        new MethodExecutionInfo(programClassPool, libraryClassPool, call, parameters);
+    Executor executor = executorLookup.lookupExecutor(methodInfo);
+    return executeMethod(executor, methodInfo);
+  }
+
+  /**
+   * Executes a method using a given {@link Executor}. Replace references of the instance in
+   * variables and stack if necessary. The return value represents the result of the executed
+   * method.
+   *
+   * @param executor The {@link Executor} which handles this method call.
+   * @param methodInfo Information about the method to execute.
+   * @return The method result value.
+   */
+  public MethodResult executeMethod(Executor executor, MethodExecutionInfo methodInfo) {
+
+    if (executor == null) {
+      return createFallbackResult(methodInfo);
+    }
+
+    MethodResult result =
+        executor.getMethodResult(
+            methodInfo,
+            (type, referencedClazz, isParticular, concreteValue, valueMayBeExtension, valueId) ->
+                createValue(
+                    type,
+                    referencedClazz,
+                    isParticular,
+                    concreteValue,
+                    valueMayBeExtension,
+                    valueId,
+                    methodInfo.getCaller()));
+
+    if (result.isResultValid()) {
+      return result;
+    }
+
+    return createFallbackResult(methodInfo);
+  }
+
+  /**
+   * Provides a result with as much information as possible if an executor is not able to provide
+   * it.
+   */
+  private MethodResult createFallbackResult(MethodExecutionInfo methodInfo) {
+
+    ReferenceValue instanceValue = methodInfo.getInstanceOrNullIfStatic();
+
+    Object instanceId = null;
+    if (instanceValue != null && instanceValue.isSpecific()) {
+      instanceId = PartialEvaluatorUtils.getIdFromSpecificReferenceValue(instanceValue);
+    }
+
+    boolean returnsSameTypeAsInstance = methodInfo.returnsSameTypeAsInstance();
+    MethodResult.Builder resultBuilder = new MethodResult.Builder();
+    if (methodInfo.returnsVoid()) {
+      return resultBuilder.build();
+    }
+    // The invocation unit is not able to execute the method. Calculate a fallback value.
+    boolean returnsOwnInstance =
+        // Keep the id if return and instance types match and the approximation is enabled.
+        methodInfo.isConstructor()
+            || enableSameInstanceIdApproximation && returnsSameTypeAsInstance;
+    Object newInstanceId = returnsOwnInstance ? instanceId : null;
+    resultBuilder.setReturnValue(
+        createNonParticularValue(
+            methodInfo.getReturnType(),
+            methodInfo.getReturnClass(),
+            isExtendable(methodInfo.getReturnClass()),
+            newInstanceId,
+            methodInfo.getCaller()));
+    return resultBuilder.build();
+  }
+
+  /**
+   * Create a {@link Value} given all available known information about it (included the actual
+   * tracked value or a {@link Model} of it, if available, and its reference identifier if the value
+   * has the same reference as an existing one).
+   *
+   * <p>This method is not limited to particular value and can be used to create any value given the
+   * available amount of information.
+   *
+   * @param type the static type of the created value (runtime type might implement/extend it).
+   * @param referencedClass the {@link Clazz} of the value (if it's a reference value).
+   * @param isParticular whether the value to create is particular. If not the `concreteValue`
+   *     parameter will be ignored.
+   * @param concreteValue the value of the tracked object. Can be the actual value or a {@link
+   *     Model}.
+   * @param valueMayBeExtension whether the created value might actually be an extension of the
+   *     type. This should always be false for the instance created by constructors since they
+   *     always create an object of the exact type. This should usually be {@link
+   *     ClassUtil#isExtendable(Clazz)} for non constructor calls or more precise information if the
+   *     caller is able to provide it.
+   * @param valueId the already known reference identifier of the created value. Null if the
+   *     identifier was not previously known. This is particularly important for constructors, since
+   *     they always return void and the only way to associate the constructed object to its
+   *     existing references is via the id.
+   * @param callerLocation the code location of the caller. This is a completely optional parameter
+   *     and the value can be created without it.
+   * @return The {@link Value} corresponding to the given parameters.
+   */
+  private @NotNull Value createValue(
+      String type,
+      Clazz referencedClass,
+      boolean isParticular,
+      @Nullable Object concreteValue,
+      boolean valueMayBeExtension,
+      @Nullable Object valueId,
+      @Nullable CodeLocation callerLocation) {
+
+    if (type.charAt(0) == VOID) {
+      throw new IllegalStateException("A value should not be created for void type");
+    }
+
+    if (!isParticular) {
+      return createNonParticularValue(
+          type, referencedClass, valueMayBeExtension, valueId, callerLocation);
+    }
+
+    if (ClassUtil.isInternalPrimitiveType(type)) {
+      Objects.requireNonNull(concreteValue, "Values of primitive types can't be null");
+
+      switch (type.charAt(0)) {
+        case BOOLEAN:
+          return valueFactory.createIntegerValue(((Boolean) concreteValue) ? 1 : 0);
+        case CHAR:
+          return valueFactory.createIntegerValue((Character) concreteValue);
+        case BYTE:
+          return valueFactory.createIntegerValue((Byte) concreteValue);
+        case SHORT:
+          return valueFactory.createIntegerValue((Short) concreteValue);
+        case INT:
+          return valueFactory.createIntegerValue((Integer) concreteValue);
+        case FLOAT:
+          return valueFactory.createFloatValue((Float) concreteValue);
+        case DOUBLE:
+          return valueFactory.createDoubleValue((Double) concreteValue);
+        case LONG:
+          return valueFactory.createLongValue((Long) concreteValue);
+        default:
+          throw new IllegalStateException("Trying to create a value of an unknown primitive type");
+      }
+    }
+
+    if (ClassUtil.internalArrayTypeDimensionCount(type) == 1 && concreteValue != null) {
+      if (concreteValue instanceof Model) {
+        throw new IllegalStateException(
+            "Modeled arrays are not supported by ExecutingInvocationUnit");
+      }
+      /* WARNING: Hacky way to check whether we are running from value analysis (i.e., ValueAnalyzer),
+      while callerLocation is null when running from PartialEvaluator.
+      */
+      if (callerLocation != null) {
+        /* FIXME: This is a very hacky fix, improve me whenever there's time for it.
+         *
+         * Value analysis currently does not expect integers as IDs. This code, when used together with JvmCfaReferenceValueFactory
+         * (used by "ValueAnalyzer") prevents Integers from being emitted, therefore
+         * preventing state space explosion when unexpected IDs can't be merged in the semi-lattice of value-analysis.
+         *
+         * This abuses the fact that arrays are not supported in value analysis, and therefore we can create just an ordinary
+         * identified reference value without changing the analysis results.
+         *
+         * While this is not fully correct (arrays are supposed to be tracked as IdentifiedArrayReferenceValue,
+         * not IdentifiedReferenceValue), in practice "ExecutingInvocationUnit#createNonParticularValue"
+         * currently has no special treatment for arrays, so there are already some analyzed array resulting in a
+         * IdentifiedReferenceValue.
+         *
+         * A better solution would consist in adding to ValueFactory overloads of createArrayReferenceValue taking a
+         * CodeLocation parameter and overriding them in JvmCfaReferenceValueFactory.
          */
-        public ExecutingInvocationUnit build(ValueFactory valueFactory)
-        {
-            return new ExecutingInvocationUnit(valueFactory,
-                                               alwaysReturnsNewInstance,
-                                               alwaysModifiesInstance,
-                                               enableSameInstanceIdApproximation);
-        }
-
-        /**
-         * @param alwaysReturnsNewInstance a mapping from class name to method name of methods that the invocation unit will assume to always return a new reference
-         * @return the {@link Builder}
-         */
-        public Builder setAlwaysReturnsNewInstance(Map<String, Set<String>> alwaysReturnsNewInstance)
-        {
-            this.alwaysReturnsNewInstance = alwaysReturnsNewInstance;
-            return this;
-        }
-
-        /**
-         * @param alwaysModifiesInstance a mapping from class name to method name of methods that the invocation unit will assume to modify the calling instance
-         * @return the {@link Builder}
-         */
-        public Builder setAlwaysModifiesInstance(Map<String, Set<String>> alwaysModifiesInstance)
-        {
-            this.alwaysModifiesInstance = alwaysModifiesInstance;
-            return this;
-        }
-
-        /**
-         * @param enableSameInstanceIdApproximation whether the invocation unit will assume for classes not supported for execution that they might return the same reference of the calling
-         *                                          instance if their types match
-         * @return the {@link Builder}
-         */
-        public Builder setEnableSameInstanceIdApproximation(boolean enableSameInstanceIdApproximation)
-        {
-            this.enableSameInstanceIdApproximation = enableSameInstanceIdApproximation;
-            return this;
-        }
-
-        private static Map<String, Set<String>> alwaysReturnsNewInstanceDefault()
-        {
-            return new HashMap<String, Set<String>>() {{
-                put(NAME_JAVA_LANG_STRING_BUILDER, Collections.singleton("toString"));
-                put(NAME_JAVA_LANG_STRING_BUFFER, Collections.singleton("toString"));
-                put(NAME_JAVA_LANG_STRING, Stream.of("toString", "valueOf").collect(Collectors.toSet()));
-            }};
-        }
+        return valueFactory.createReferenceValue(
+            type, referencedClass, false, false, callerLocation);
+      }
+      return valueFactory.createArrayReferenceValue(
+          // This method expects the type of the content of the array
+          type.substring(1),
+          referencedClass, // Might be null (for primitive arrays)
+          valueFactory.createIntegerValue(Array.getLength(concreteValue)),
+          concreteValue);
     }
 
-    // Overrides for BasicInvocationUnit
+    boolean valueMayBeNull = concreteValue == null;
+    AnalyzedObject resultObject =
+        AnalyzedObjectFactory.create(concreteValue, type, referencedClass);
+    if (valueId != null) {
+      return valueFactory.createReferenceValueForId(
+          referencedClass, valueMayBeExtension, valueMayBeNull, valueId, resultObject);
+    }
+
+    if (callerLocation != null) {
+      return valueFactory.createReferenceValue(
+          referencedClass, valueMayBeExtension, valueMayBeNull, callerLocation, resultObject);
+    }
+
+    return valueFactory.createReferenceValue(
+        referencedClass, valueMayBeExtension, valueMayBeNull, resultObject);
+  }
+
+  /**
+   * Create a {@link Value} possibly with a known reference identifier.
+   *
+   * @param type the static type of the created value (runtime type might implement/extend it).
+   * @param referencedClass the {@link Clazz} of the value (if it's a reference value).
+   * @param valueId the already known reference identifier of the created value. Null if the
+   *     identifier was not previously known.
+   * @return The non-particular {@link Value} corresponding to the given parameters.
+   */
+  private @NotNull Value createNonParticularValue(
+      String type,
+      Clazz referencedClass,
+      boolean valueMayBeExtension,
+      @Nullable Object valueId,
+      @Nullable CodeLocation callerLocation) {
+
+    if (type.charAt(0) == VOID) {
+      throw new IllegalStateException("A value should not be created for void type");
+    }
+
+    if (isInternalPrimitiveType(type)) {
+      return valueFactory.createValue(type, null, false, false);
+    }
+
+    if (valueId != null) {
+      return valueFactory.createReferenceValueForId(
+          type, referencedClass, valueMayBeExtension, true, valueId);
+    }
+
+    if (callerLocation != null) {
+      return valueFactory.createReferenceValue(
+          type, referencedClass, valueMayBeExtension, true, callerLocation);
+    }
+
+    return valueFactory.createValue(type, referencedClass, valueMayBeExtension, true);
+  }
+
+  /**
+   * Returns whether the invocation unit is able to handle the given method.
+   *
+   * @param signature The method signature of the method being tested
+   * @return true if the method can be executed.
+   */
+  public boolean canExecute(@NotNull MethodSignature signature) {
+    return this.executorLookup.hasExecutorFor(signature);
+  }
+
+  /**
+   * Checks whether any method of the given class is supported by the executors.
+   *
+   * @param clazz The class to check
+   * @return true if any method of the given class is supported by the executor
+   */
+  public boolean supportsAnyMethodOf(@NotNull Clazz clazz) {
+    return executorLookup.shouldTrackInstancesOf(clazz);
+  }
+
+  /**
+   * Checks whether any method of the given class is supported by the executors.
+   *
+   * @param className The class name to check
+   * @return true if any method of the given class is supported by the executor
+   */
+  public boolean supportsAnyMethodOf(@NotNull String className) {
+    return executorLookup.shouldTrackInstancesOf(className);
+  }
+
+  @Override
+  public Value getFieldValue(Clazz clazz, FieldrefConstant fieldrefConstant, String type) {
+    // Handle primitive type field references.
+    PrimitiveTypeObjectReferenceResolver primitiveTypeObjectReferenceResolver =
+        new PrimitiveTypeObjectReferenceResolver();
+    fieldrefConstant.referencedFieldAccept(primitiveTypeObjectReferenceResolver);
+    if (primitiveTypeObjectReferenceResolver.value != null)
+      return primitiveTypeObjectReferenceResolver.value;
+
+    // get values from static final fields
+    FieldValueGetterVisitor constantVisitor = new FieldValueGetterVisitor();
+    fieldrefConstant.referencedFieldAccept(
+        new MemberAccessFilter(
+            allowNonFinalConstants ? STATIC : STATIC | FINAL, 0, constantVisitor));
+
+    return constantVisitor.value == null
+        ? super.getFieldValue(clazz, fieldrefConstant, type)
+        : constantVisitor.value;
+  }
+
+  /**
+   * This visitor resolves references to class objects of primitive types. For example: <code>
+   * boolean.class</code> or <code>int.class</code>. Such references are compiled as
+   *
+   * <p><code>
+   * getstatic = Fieldref(java/lang/Boolean.TYPE Ljava/lang/Class;)</code>.
+   *
+   * <p>This visitor creates the corresponding ClassModel for the relevant LibraryClass and stores
+   * it in {@link PrimitiveTypeObjectReferenceResolver#value}.
+   *
+   * @see Boolean#TYPE
+   * @see Class#getPrimitiveClass(java.lang.String)
+   */
+  private class PrimitiveTypeObjectReferenceResolver implements MemberVisitor {
+    Value value;
 
     @Override
-    public void setMethodParameterValue(Clazz                clazz,
-                                        AnyMethodrefConstant anyMethodrefConstant,
-                                        int                  parameterIndex,
-                                        Value                value)
-    {
-        if (parameters == null)
-        {
-            // This is the first invocation of setMethodParameterValue for this method.
-            // Initialize array
-            String type = anyMethodrefConstant.getType(clazz);
-            int parameterCount = ClassUtil.internalMethodParameterCount(type, isStatic);
-            parameters = new Value[parameterCount];
-        }
-        parameters[parameterIndex] = value;
+    public void visitAnyMember(Clazz clazz, Member member) {}
+
+    @Override
+    public void visitLibraryField(LibraryClass libraryClass, LibraryField libraryField) {
+      if (ClassUtil.isInternalPrimitiveBoxingType(
+              ClassUtil.internalTypeFromClassName(libraryClass.getName()))
+          && libraryField.name.equals(FIELD_NAME_TYPE)
+          && libraryField.referencedClass != null
+          && libraryField.referencedClass.getName().equals(NAME_JAVA_LANG_CLASS)) {
+        value =
+            valueFactory.createReferenceValue(
+                libraryField.referencedClass,
+                false,
+                false,
+                AnalyzedObjectFactory.createModeled(
+                    new ClassModel(
+                        ClassUtil.primitiveClassFromInternalBoxingType(libraryClass.getName()))));
+      }
+    }
+  }
+
+  private class FieldValueGetterVisitor
+      implements MemberVisitor, AttributeVisitor, ConstantVisitor {
+
+    Value value = null;
+    private ProgramField currentField;
+
+    // Implementations for MemberVisitor
+
+    @Override
+    public void visitAnyMember(Clazz clazz, Member member) {
+      // We are not interested in generic members.
     }
 
     @Override
-    public boolean methodMayHaveSideEffects(Clazz clazz,
-                                            AnyMethodrefConstant anyMethodrefConstant,
-                                            String               returnType)
-    {
-        // Only execute methods which have at least one parameter.
-        // If the method is a static method, this means that at least one parameter is set,
-        // if the method is an instance call, at least the instance needs to be set.
-        // Static calls without parameters will not be called, as the side-effects of those cannot currently be tracked.
-        return parameters != null && parameters.length > 0;
+    public void visitProgramField(ProgramClass programClass, ProgramField programField) {
+      this.currentField = programField;
+      programField.attributesAccept(programClass, this);
+    }
+
+    // Implementations for AttributeVisitor
+
+    @Override
+    public void visitAnyAttribute(Clazz clazz, Attribute attribute) {
+      // We are not interested in generic attributes.
     }
 
     @Override
-    public Value getMethodReturnValue(Clazz                clazz,
-                                      AnyMethodrefConstant anyMethodrefConstant,
-                                      String               returnType)
-    {
-
-        String baseClassName   = anyMethodrefConstant.getClassName(clazz);
-        Clazz  referencedClass = getReferencedClass(anyMethodrefConstant, false);
-
-        if (!isSupportedMethodCall(baseClassName, anyMethodrefConstant.getName(clazz)))
-        {
-            if (enableSameInstanceIdApproximation
-                && anyMethodrefConstant.referencedMethod != null
-                && !isInternalPrimitiveType(returnType)
-                && parameters != null
-                && parameters.length > 0
-                && parameters[0] instanceof IdentifiedReferenceValue
-                && returnsOwnInstance(baseClassName,
-                                      anyMethodrefConstant.getName(clazz),
-                                      anyMethodrefConstant.referencedMethod.getDescriptor(anyMethodrefConstant.referencedClass),
-                                      (anyMethodrefConstant.referencedMethod.getAccessFlags() & STATIC) != 0,
-                                      returnType))
-            {
-                return valueFactory.createReferenceValueForId(returnType,
-                                                              referencedClass,
-                                                              isNullOrFinal(referencedClass),
-                                                              true,
-                                                              ((IdentifiedReferenceValue) parameters[0]).id);
-            }
-            else
-            {
-                return valueFactory.createValue(returnType, referencedClass, isNullOrFinal(referencedClass), true);
-            }
-        }
-
-        // TODO: Passing calling context parameters.
-        Value reflectedReturnValue = executeMethod(null, null, 0, anyMethodrefConstant.referencedClass, anyMethodrefConstant.referencedMethod, parameters);
-
-        updateStackAndVariables(clazz, anyMethodrefConstant, returnType, reflectedReturnValue);
-
-        // For a void-method, null is expected as return value.
-        return returnType.charAt(0) == VOID ? null : reflectedReturnValue;
+    public void visitConstantValueAttribute(
+        Clazz clazz, Field field, ConstantValueAttribute constantValueAttribute) {
+      clazz.constantPoolEntryAccept(constantValueAttribute.u2constantValueIndex, this);
     }
 
+    // Implementations for ConstantVisitor
 
     @Override
-    public void visitAnyMethodrefConstant(Clazz clazz, AnyMethodrefConstant anyMethodrefConstant)
-    {
-        try
-        {
-            super.visitAnyMethodrefConstant(clazz, anyMethodrefConstant);
-        }
-        finally
-        {
-            this.parameters = null;
-        }
+    public void visitAnyConstant(Clazz clazz, Constant constant) {
+      // We are not interested in generic constants.
     }
-
 
     @Override
-    public Value getFieldValue(Clazz clazz, FieldrefConstant fieldrefConstant, String type)
-    {
-        // get value from static final fields
-        FieldValueGetterVisitor constantVisitor = new FieldValueGetterVisitor();
-        fieldrefConstant.referencedFieldAccept(
-            new MemberAccessFilter(STATIC | FINAL, 0, constantVisitor)
-        );
-        return constantVisitor.value == null ? super.getFieldValue(clazz, fieldrefConstant, type) : constantVisitor.value;
+    public void visitIntegerConstant(Clazz clazz, IntegerConstant integerConstant) {
+      value = valueFactory.createIntegerValue(integerConstant.getValue());
     }
 
-    private class FieldValueGetterVisitor
-        implements MemberVisitor,
-                   AttributeVisitor,
-                   ConstantVisitor
-    {
-
-        Value value = null;
-        private ProgramField currentField;
-
-        // Implementations for MemberVisitor
-
-        @Override
-        public void visitAnyMember(Clazz clazz, Member member)
-        {
-        }
-
-        @Override
-        public void visitProgramField(ProgramClass programClass, ProgramField programField)
-        {
-            this.currentField = programField;
-            programField.attributesAccept(programClass, this);
-        }
-
-        // Implementations for AttributeVisitor
-
-        @Override
-        public void visitAnyAttribute(Clazz clazz, Attribute attribute)
-        {
-        }
-
-
-        @Override
-        public void visitConstantValueAttribute(Clazz clazz, Field field, ConstantValueAttribute constantValueAttribute)
-        {
-            clazz.constantPoolEntryAccept(constantValueAttribute.u2constantValueIndex, this);
-        }
-
-        // Implementations for ConstantVisitor
-
-        @Override
-        public void visitAnyConstant(Clazz clazz, Constant constant)
-        {
-        }
-
-        @Override
-        public void visitIntegerConstant(Clazz clazz, IntegerConstant integerConstant)
-        {
-            value = valueFactory.createIntegerValue(integerConstant.getValue());
-        }
-
-        @Override
-        public void visitFloatConstant(Clazz clazz, FloatConstant floatConstant)
-        {
-            value = valueFactory.createFloatValue(floatConstant.getValue());
-        }
-
-        @Override
-        public void visitDoubleConstant(Clazz clazz, DoubleConstant doubleConstant)
-        {
-            value = valueFactory.createDoubleValue(doubleConstant.getValue());
-        }
-
-        @Override
-        public void visitLongConstant(Clazz clazz, LongConstant longConstant)
-        {
-            value = valueFactory.createLongValue(longConstant.getValue());
-        }
-
-        @Override
-        public void visitStringConstant(Clazz clazz, StringConstant stringConstant)
-        {
-            value = valueFactory.createReferenceValue(TYPE_JAVA_LANG_STRING,
-                                                      currentField.referencedClass,
-                                                      isNullOrFinal(currentField.referencedClass),
-                                                      false,
-                                                      stringConstant.getString(clazz));
-        }
+    @Override
+    public void visitFloatConstant(Clazz clazz, FloatConstant floatConstant) {
+      value = valueFactory.createFloatValue(floatConstant.getValue());
     }
 
-    /**
-     * Returns true if a method call can be called reflectively.
-     *
-     * Currently, supports all methods of String, StringBuilder, StringBuffer.
-     */
-    public boolean isSupportedMethodCall(String internalClassName, String methodName)
-    {
-        return isSupportedClass(internalClassName);
+    @Override
+    public void visitDoubleConstant(Clazz clazz, DoubleConstant doubleConstant) {
+      value = valueFactory.createDoubleValue(doubleConstant.getValue());
     }
 
-    /**
-     * Returns true if the class is supported by the invocation unit.
-     */
-    public boolean isSupportedClass(String internalClassName)
-    {
-        switch (internalClassName)
-        {
-            case NAME_JAVA_LANG_STRING_BUILDER:
-            case NAME_JAVA_LANG_STRING_BUFFER:
-            case NAME_JAVA_LANG_STRING:
-                return true;
-            default:
-                return false;
-        }
+    @Override
+    public void visitLongConstant(Clazz clazz, LongConstant longConstant) {
+      value = valueFactory.createLongValue(longConstant.getValue());
     }
 
-    /**
-     * Executes a method, by reflectively trying to call the method represented by the given {@link Call}.
-     *
-     * @param call       The method to call.
-     * @param parameters An array containing the parameters values (for a non-static call, parameters[0] is the instance.
-     * @return The return value of the method call. Even for a void method, a created value might be returned, which might need to be replaced on stack/values (e.g. for Constructors).
-     */
-    public Value executeMethod(ConcreteCall call, Value... parameters)
-    {
-        return executeMethod(
-            call.caller.clazz,
-            (Method) call.caller.member,
-            call.caller.offset,
-            call.getTargetClass(),
-            call.getTargetMethod(),
-            parameters
-        );
+    @Override
+    public void visitStringConstant(Clazz clazz, StringConstant stringConstant) {
+      value =
+          valueFactory.createReferenceValue(
+              currentField.referencedClass,
+              isExtendable(currentField.referencedClass),
+              false,
+              AnalyzedObjectFactory.createPrecise(stringConstant.getString(clazz)));
     }
-
-    /**
-     * Executes a method, by reflectively trying to call it with the given parameters.
-     *
-     * @param callingClass  The class from where the method is being executed from.
-     * @param callingMethod The method from where the method is being executed from.
-     * @param callingOffset The offset from where the method is being executed from.
-     * @param parameters    An array containing the parameters values (for a non-static call, parameters[0] is the instance.
-     * @return The return value of the method call. Even for a void method, a created value might be returned, which might need to be replaced on stack/values (e.g. for Constructors).
-     */
-    public Value executeMethod(Clazz callingClass, Method callingMethod, int callingOffset, Clazz clazz, Method method, Value... parameters)
-    {
-        if (clazz == null || method == null)
-        {
-            return UNKNOWN_VALUE;
-        }
-
-        boolean isStatic      = (method.getAccessFlags() & STATIC) != 0;
-        String  baseClassName = clazz.getName();
-        String  methodName    = method.getName(clazz);
-        String  descriptor    = method.getDescriptor(clazz);
-        String  returnType    = ClassUtil.internalMethodReturnType(descriptor);
-        Clazz   returnClazz   = getReferencedClass(clazz, method, methodName.equals(METHOD_NAME_INIT));
-
-        // On error: return at least a typed reference and potentially a replacement
-        // for the instance, if we know that the method call should return its own instance
-        // according the approximation of `returnsOwnInstance`.
-        String  finalReturnType = returnType;
-        BiFunction<ReferenceValue, Object, Value> errorHandler = (instance, objectId) ->
-        {
-
-            if (objectId != null && returnsOwnInstance(finalReturnType, methodName, descriptor, isStatic, instance == null ? null : instance.internalType()))
-            {
-                return valueFactory.createReferenceValueForId(finalReturnType, returnClazz, isNullOrFinal(returnClazz), true, objectId);
-            }
-            else if (isInternalPrimitiveType(finalReturnType))
-            {
-                return createPrimitiveValue(finalReturnType);
-            }
-            else
-            {
-                return valueFactory.createValue(finalReturnType, returnClazz, isNullOrFinal(returnClazz), true);
-            }
-        };
-
-        ReferenceValue instance = !isStatic && parameters[0] instanceof ReferenceValue ? parameters[0].referenceValue()           : null;
-        Object         objectId = instance instanceof IdentifiedReferenceValue         ? ((IdentifiedReferenceValue) instance).id : null;
-
-        if (!isSupportedMethodCall(baseClassName, methodName))
-        {
-            return errorHandler.apply(instance, objectId);
-        }
-
-        if (!isStatic)
-        {
-            // instance must be at least specific.
-            if (instance == null || !instance.isSpecific())
-            {
-                return errorHandler.apply(instance, objectId);
-            }
-        }
-
-        // if this is a non-static call, the first parameter is the instance, so all accesses to the arrays need to be offset by 1.
-        // if this is a static call, the first parameter is actually the first.
-        int paramOffset = isStatic ? 0 : 1;
-
-        // check if any of the parameters is Unknown. If yes, the result is unknown as well.
-        for (int i = paramOffset; i < parameters.length; i++)
-        {
-            if (!parameters[i].isParticular())
-            {
-                return errorHandler.apply(instance, objectId);
-            }
-        }
-
-        boolean resultMayBeNull      = true;
-        boolean resultMayBeExtension = true;
-        Object  callingInstance      = null; // null for static
-        Object  methodResult;
-
-        try
-        {
-            // collect all class types of the parameters (to search for the correct method reflectively).
-            Class<?>[] parameterClasses = ReflectiveMethodCallUtil.stringtypesToClasses(descriptor);
-
-            // collect all objects of the parameters.
-            Object[] parameterObjects = new Object[parameters.length - paramOffset];
-            for (int i = paramOffset; i < parameters.length; i++)
-            {
-                parameterObjects[i - paramOffset] = ReflectiveMethodCallUtil.getObjectForValue(parameters[i], parameterClasses[i - paramOffset]);
-            }
-
-            if (methodName.equals(METHOD_NAME_INIT)) //CTOR
-            {
-                methodResult = ReflectiveMethodCallUtil.callConstructor(externalClassName(baseClassName),
-                                                                        parameterClasses,
-                                                                        parameterObjects);
-
-                resultMayBeNull      = false; // the return of the ctor will not be null if it does not throw.
-                resultMayBeExtension = false; // the return of the ctor will always be this specific type.
-            }
-            else // non-constructor method call.
-            {
-                if (instance != null && instance.isParticular())
-                {
-                    switch (baseClassName)
-                    {
-                        // create a copy of the object stored in the ParticularReferenceValue.
-                        case NAME_JAVA_LANG_STRING_BUILDER:
-                            callingInstance = new StringBuilder((StringBuilder) instance.value());
-                            break;
-                        case NAME_JAVA_LANG_STRING_BUFFER:
-                            callingInstance = new StringBuffer((StringBuffer) instance.value());
-                            break;
-                        case NAME_JAVA_LANG_STRING:
-                            callingInstance = (String)instance.value();
-                            break;
-                    }
-                }
-
-                if (isStatic || callingInstance != null)
-                {
-                    methodResult = callMethod(ClassUtil.externalClassName(baseClassName), methodName, callingInstance, parameterClasses, parameterObjects);
-                }
-                else
-                {
-                    return errorHandler.apply(instance, objectId);
-                }
-            }
-        }
-        catch (NullPointerException | InvocationTargetException e)
-        {
-            // a parameter might be null, and the method might not be able to handle it -> NullPointerException, or
-            // an index might be wrongly / not initialized -> StringIndexOutOfBoundsException.
-            if (DEBUG)
-            {
-                System.err.println("Invocation exception during method execution: " + e.getClass().getSimpleName() + ": - " + e.getMessage());
-            }
-            return errorHandler.apply(instance, objectId);
-        }
-        catch (RuntimeException | ClassNotFoundException | NoSuchMethodException | IllegalAccessException | InstantiationException e)
-        {
-            if (DEBUG)
-            {
-                System.err.println("Error reflectively calling " + baseClassName + "." + methodName + descriptor + ": " + e.getClass().getSimpleName() + " - " + e.getMessage());
-            }
-            return errorHandler.apply(instance, objectId);
-        }
-
-        // If the return value is a primitive, store this inside its corresponding ParticularValue, e.g. int -> ParticularIntegerValue.
-        if (returnType.length() == 1 && isInternalPrimitiveType(returnType))
-        {
-            return createPrimitiveValue(methodResult, returnType);
-        }
-
-        // If it is not a primitiveValue, it will be stored in a ParticularReferenceValue.
-        // If the return type is void, we still return an object, since this might need to be replaced on stack/variables.
-        // To create a referenceValue with a correct type (i.e. not void), we update the type from the instance we called upon.
-        if (!isStatic && returnType.equals("V"))
-        {
-            returnType = instance.referenceValue().getType();
-        }
-
-        // If there ID is already know, use the same ID;
-        // unless the instance modifies itself or is different.
-        if (objectId != null && (alwaysModifiesInstance(baseClassName, methodName) || callingInstance == methodResult))
-        {
-            return valueFactory.createReferenceValueForId(returnType,
-                                                          // check necessary for primitive arrays, in case the method returns a primitive array its last referenced class will be
-                                                          // its last parameter (null correctly just if it has no reference class parameters), since primitive types are not a referenced class
-                                                          ClassUtil.isInternalPrimitiveType(ClassUtil.internalTypeFromArrayType(returnType))
-                                                              ? null
-                                                              : returnClazz,
-                                                          resultMayBeExtension,
-                                                          resultMayBeNull,
-                                                          objectId,
-                                                          methodResult);
-        }
-        else
-        {
-            return valueFactory.createReferenceValue(returnType,
-                                                     // check necessary for primitive arrays, in case the method returns a primitive array its last referenced class will be
-                                                     // its last parameter (null correctly just if it has no reference class parameters), since primitive types are not a referenced class
-                                                     ClassUtil.isInternalPrimitiveType(ClassUtil.internalTypeFromArrayType(returnType))
-                                                         ? null
-                                                         : returnClazz,
-                                                     resultMayBeExtension,
-                                                     resultMayBeNull,
-                                                     callingClass,
-                                                     callingMethod,
-                                                     callingOffset,
-                                                     methodResult);
-        }
-    }
-
-    // private methods
-
-    /**
-     * Create a ParticularValue containing the object, using the factory of this instance
-     *
-     * @param type the type the resulting Value should have.
-     * @return the new ParticularValue, or null if the type cannot be converted to a ParticularValue.
-     */
-    private Value createPrimitiveValue(String type)
-    {
-        switch (type.charAt(0))
-        {
-            case BOOLEAN:
-            case INT:
-            case SHORT:
-            case BYTE:
-            case CHAR:
-                return valueFactory.createIntegerValue();
-            case FLOAT:
-                return valueFactory.createFloatValue();
-            case DOUBLE:
-                return valueFactory.createDoubleValue();
-            case LONG:
-                return valueFactory.createLongValue();
-        }
-        // unknown type
-        return null;
-    }
-
-    /**
-     * Create a ParticularValue containing the object, using the factory of this instance
-     *
-     * @param obj  the object to wrap.
-     * @param type the type the resulting Value should have.
-     * @return the new ParticularValue, or null if the type cannot be converted to a ParticularValue.
-     */
-    private Value createPrimitiveValue(Object obj, String type)
-    {
-        switch (type.charAt(0))
-        {
-            case BOOLEAN:
-                return valueFactory.createIntegerValue(((Boolean) obj) ? 1 : 0);
-            case CHAR:
-                return valueFactory.createIntegerValue((Character) obj);
-            case BYTE:
-                return valueFactory.createIntegerValue((Byte) obj);
-            case SHORT:
-                return valueFactory.createIntegerValue((Short) obj);
-            case INT:
-                return valueFactory.createIntegerValue((Integer) obj);
-            case FLOAT:
-                return valueFactory.createFloatValue((Float) obj);
-            case DOUBLE:
-                return valueFactory.createDoubleValue((Double) obj);
-            case LONG:
-                return valueFactory.createLongValue((Long) obj);
-        }
-        // unknown type
-        return null;
-    }
-
-    /**
-     * Iterate the variables and replace all occurrences of oldValue with newValue.
-     *
-     * @param newValue  the value which should be put in.
-     * @param oldValue  the value to replace.
-     * @param variables the variables to look through.
-     */
-    private void replaceReferenceInVariables(Value     newValue,
-                                             Value     oldValue,
-                                             Variables variables)
-    {
-        if (oldValue.isSpecific())
-        {
-            // we need to replace all instances on the stack and in the vars with new instances now.
-            if (variables != null)
-            {
-                for (int i = 0; i < variables.size(); i++)
-                {
-                    Value value = variables.getValue(i);
-                    if (Objects.equals(value, oldValue))
-                    {
-                        variables.store(i, newValue);
-                    }
-                    if (value != null && value.isCategory2())
-                    {
-                        i++;
-                    }
-                }
-            }
-        }
-    }
-
-    /**
-     * Iterate the stack and replace all occurrences of oldValue with newValue.
-     *
-     * @param newValue the value which should be put in.
-     * @param oldValue the value to replace.
-     * @param stack    the stack to look through.
-     */
-    private void replaceReferenceOnStack(Value newValue, Value oldValue, Stack stack)
-    {
-        if (oldValue.isSpecific())
-        {
-            for (int i = 0; i < stack.size(); i++)
-            {
-                Value top = stack.getTop(i);
-                if (Objects.equals(top, oldValue))
-                {
-                    stack.setTop(i, newValue);
-                }
-            }
-        }
-    }
-
-
-    /**
-     * Returns true, if a call to internalClassName.methodName should return a new (i.e. not-linked) instance.
-     *
-     * @param internalClassName full class name of the base class of the method (e.g. java/lang/StringBuilder).
-     * @param methodName        method name.
-     * @return if it should create a new instance.
-     */
-    public boolean alwaysReturnsNewInstance(String internalClassName, String methodName)
-    {
-        return alwaysReturnsNewInstance.getOrDefault(internalClassName, new HashSet<>()).contains(methodName);
-    }
-
-    /**
-     * Returns true, if a call to internalClassName.methodName always modified the called upon instance. The modified value will be returned by the reflective method call
-     *
-     * @param internalClassName full class name of the base class of the method (e.g. java/lang/StringBuilder).
-     * @param methodName        method name.
-     * @return if the instance is always modified.
-     */
-    private boolean alwaysModifiesInstance(String internalClassName, String methodName)
-    {
-        // The constructor always modifies the instance.
-        return methodName.equals(METHOD_NAME_INIT) || alwaysModifiesInstance.getOrDefault(internalClassName, new HashSet<>()).contains(methodName);
-    }
-
-    /**
-     * Determines if the stack/variables need to be updated.
-     * <p>Limitations:
-     * We are only checking if the instance of the call was modified, i.e.
-     * - for static calls, no value should be replaced on stack/variables (since no instance exists), and
-     * - the method call assumes that the parameters are not changed.
-     *
-     * <p>This is an approximation which works well for StringBuilder/StringBuffer and Strings.
-     */
-    public boolean returnsOwnInstance(Clazz clazz, Method method, Value instance)
-    {
-        if (!(instance instanceof ReferenceValue))
-        {
-            return false;
-        }
-
-        String  instanceType      = instance.internalType();
-        String  internalClassName = clazz.getName();
-        String  methodName        = method.getName(clazz);
-        boolean isStatic          = (method.getAccessFlags() & STATIC) != 0;
-
-        return returnsOwnInstance(internalClassName, methodName, method.getDescriptor(clazz), isStatic, instanceType);
-    }
-
-    /**
-     * Determines if the stack/variables need to be updated.
-     * <p>Limitations:
-     * We are only checking if the instance of the call was modified, i.e.
-     * - for static calls, no value should be replaced on stack/variables (since no instance exists), and
-     * - the method call assumes that the parameters are not changed.
-     *
-     * <p>This is an approximation which works well for StringBuilder/StringBuffer and Strings.
-     */
-    private boolean returnsOwnInstance(String internalClassName, String methodName, String methodDescriptor, boolean isStatic, String instanceType)
-    {
-        String returnType = ClassUtil.internalMethodReturnType(methodDescriptor);
-
-        if (isInternalPrimitiveType(returnType))
-        {
-            return false;
-        }
-
-        if (isStatic)
-        {
-            // For a static method, there is never an instance to update,
-            // we do not track internal state, so no static internals of the class are stored.
-            return false;
-        }
-
-        if (alwaysReturnsNewInstance(internalClassName, methodName))
-        {
-            // Denylist (Case 1).
-            // The value returned by the PartialEvaluator never needs to be replaced.
-            return false;
-        }
-
-        if (alwaysModifiesInstance(internalClassName, methodName) || // Allowlist (Case 2). The instance always needs to be replaced.
-            Objects.equals(returnType, instanceType)) // Approximation (Case 3)
-        // For now, we assume that the instance is changed, if the method is not in the Denylist, and the returnType equals
-        // the type of the called upon instance. E.g., if StringBuilder.append() returns a StringBuilder, we assume that this
-        // is the instance which needs to be replaced.
-        {
-            return true;
-        }
-
-        return false;
-    }
-
-
-    private void updateStackAndVariables(Clazz clazz, AnyMethodrefConstant anyMethodrefConstant, String returnType, Value reflectedReturnValue)
-    {
-        String baseClassName = anyMethodrefConstant.getClassName(clazz);
-        String methodName    = anyMethodrefConstant.getName(clazz);
-
-        if (returnsOwnInstance(clazz, anyMethodrefConstant.referencedMethod, parameters.length > 0 ? parameters[0] : null))
-        {
-            Value updateValue = reflectedReturnValue;
-
-            // If the reflective method call fails, it returned null. We create an unknown value to use as replacement on stack/variables.
-            // this can happen e.g. if we have a substring with incorrect lengths, or unknown values in the parameters, etc.
-            if (updateValue == null)
-            {
-                // To create a correct (failed) object, we need to know the type. For void methods, we use the type of the instance
-                updateValue = valueFactory.createValue((returnType.charAt(0) == VOID)
-                                                           ? ClassUtil.internalTypeFromClassName(baseClassName)
-                                                           : returnType,
-                                                       getReferencedClass(anyMethodrefConstant, methodName.equals(METHOD_NAME_INIT)),
-                                                       true,
-                                                       true);
-            }
-
-            replaceReferenceInVariables(updateValue, parameters[0], variables);
-            replaceReferenceOnStack(updateValue, parameters[0], stack);
-        }
-    }
-
-    private Clazz getReferencedClass(Clazz clazz, Method method, boolean isCtor)
-    {
-        if (isCtor)
-        {
-            return clazz; // this is the class of "this", i.e., the type of this constructor.
-        }
-
-        // extract the class from the referenced classes
-        ReturnClassExtractor returnClassExtractor = new ReturnClassExtractor();
-        method.accept(clazz, returnClassExtractor);
-        return returnClassExtractor.returnClass; // can be null
-    }
-
-    /**
-     * Returns the class of the returnClassPool type, if available, null otherwise.
-     * For a Constructor, we always return a type, even if the return type of the method would be void. This is required,
-     * since we need to handle constructors differently in general (see Javadoc).
-     */
-    private Clazz getReferencedClass(AnyMethodrefConstant anyMethodrefConstant, boolean isCtor)
-    {
-        if (isCtor)
-        {
-            return anyMethodrefConstant.referencedClass; // this is the class of "this", i.e., the type of this constructor.
-        }
-
-        // extract the class from the referenced classes
-        ReturnClassExtractor returnClassExtractor = new ReturnClassExtractor();
-        anyMethodrefConstant.referencedMethodAccept(returnClassExtractor);
-        return returnClassExtractor.returnClass; // can be null
-    }
+  }
 }

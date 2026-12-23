@@ -20,16 +20,9 @@ package proguard.analysis.cpa.interfaces;
 
 import proguard.analysis.datastructure.callgraph.Call;
 
-/**
- * This interface must be implemented by edges representing a procedure call.
- *
- * @author Carlo Alberto Pozzoli
- */
-public interface CallEdge
-{
+/** This interface must be implemented by edges representing a procedure call. */
+public interface CallEdge {
 
-    /**
-     * Get the information about the procedure call represented by the edge.
-     */
-    Call getCall();
+  /** Get the information about the procedure call represented by the edge. */
+  Call getCall();
 }

@@ -17,6 +17,7 @@
  */
 package proguard.classfile.attribute.visitor;
 
+import java.util.concurrent.atomic.AtomicInteger;
 import proguard.classfile.*;
 import proguard.classfile.attribute.Attribute;
 import proguard.util.Counter;
@@ -26,28 +27,21 @@ import proguard.util.Counter;
  *
  * @author Thomas Neidhart
  */
-public class AttributeCounter
-implements   AttributeVisitor,
-             Counter
-{
-    private int count;
+public class AttributeCounter implements AttributeVisitor, Counter {
+  private final AtomicInteger count = new AtomicInteger(0);
 
+  // Implementations for Counter.
 
-    // Implementations for Counter.
+  /** Returns the number of class members that has been visited so far. */
+  @Override
+  public int getCount() {
+    return count.get();
+  }
 
-    /**
-     * Returns the number of class members that has been visited so far.
-     */
-    public int getCount()
-    {
-        return count;
-    }
+  // Implementations for AttributeVisitor.
 
-
-    // Implementations for AttributeVisitor.
-
-    public void visitAnyAttribute(Clazz clazz, Attribute attribute)
-    {
-        count++;
-    }
+  @Override
+  public void visitAnyAttribute(Clazz clazz, Attribute attribute) {
+    count.getAndIncrement();
+  }
 }

@@ -19,7 +19,7 @@
 package proguard.classfile.kotlin.flags
 
 import io.kotest.assertions.withClue
-import io.kotest.core.spec.style.FreeSpec
+import io.kotest.core.spec.style.BehaviorSpec
 import io.kotest.core.spec.style.funSpec
 import io.kotest.matchers.shouldBe
 import io.mockk.spyk
@@ -36,17 +36,20 @@ import proguard.testutils.KotlinSource
 import proguard.testutils.ReWritingMetadataVisitor
 import java.util.function.Predicate
 
-class KotlinPropertyFlagsTest : FreeSpec({
+class KotlinPropertyFlagsTest : BehaviorSpec({
     val (programClassPool, _) = ClassPoolBuilder.fromSource(
         KotlinSource(
             "Test.kt",
             """
             import kotlin.reflect.KProperty
 
+            annotation class Ann
+
             val valProperty: String = "valProperty"
             var varProperty: String = "varProperty"
             const val constProperty: String = "constProperty"
             val delegateProperty: String by lazy { "foo" }
+            @Ann val annotationProperty: String = "annotationProperty"
 
             interface Foo {
                 companion object {
@@ -58,8 +61,8 @@ class KotlinPropertyFlagsTest : FreeSpec({
             class Bar {
                 lateinit var lateInitProperty: String
             }
-            """
-        )
+            """,
+        ),
     )
 
     include(
@@ -71,8 +74,6 @@ class KotlinPropertyFlagsTest : FreeSpec({
             withClue("isDelegation") { it.isDelegation shouldBe false }
             withClue("isSynthesized") { it.isSynthesized shouldBe false }
             withClue("isVar") { it.isVar shouldBe false }
-            withClue("hasGetter") { it.hasGetter shouldBe true }
-            withClue("hasSetter") { it.hasSetter shouldBe false }
             withClue("isConst") { it.isConst shouldBe false }
             withClue("isLateinit") { it.isLateinit shouldBe false }
             withClue("hasConstant") { it.hasConstant shouldBe true }
@@ -80,9 +81,10 @@ class KotlinPropertyFlagsTest : FreeSpec({
             withClue("isDelegated") { it.isDelegated shouldBe false }
             withClue("isExpect") { it.isExpect shouldBe false }
             withClue("isMovedFromInterfaceCompanion") { it.isMovedFromInterfaceCompanion shouldBe false }
+            withClue("hasAnnotationsInBytecode") { it.hasAnnotationsInBytecode shouldBe false }
 
-            withClue("hasAnnotations") { it.common.hasAnnotations shouldBe false }
-        }
+            withClue("hasAnnotations") { it.hasAnnotations shouldBe false }
+        },
     )
 
     include(
@@ -94,8 +96,6 @@ class KotlinPropertyFlagsTest : FreeSpec({
             withClue("isDelegation") { it.isDelegation shouldBe false }
             withClue("isSynthesized") { it.isSynthesized shouldBe false }
             withClue("isVar") { it.isVar shouldBe true }
-            withClue("hasGetter") { it.hasGetter shouldBe true }
-            withClue("hasSetter") { it.hasSetter shouldBe true }
             withClue("isConst") { it.isConst shouldBe false }
             withClue("isLateinit") { it.isLateinit shouldBe false }
             withClue("hasConstant") { it.hasConstant shouldBe false }
@@ -103,9 +103,10 @@ class KotlinPropertyFlagsTest : FreeSpec({
             withClue("isDelegated") { it.isDelegated shouldBe false }
             withClue("isExpect") { it.isExpect shouldBe false }
             withClue("isMovedFromInterfaceCompanion") { it.isMovedFromInterfaceCompanion shouldBe false }
+            withClue("hasAnnotationsInBytecode") { it.hasAnnotationsInBytecode shouldBe false }
 
-            withClue("hasAnnotations") { it.common.hasAnnotations shouldBe false }
-        }
+            withClue("hasAnnotations") { it.hasAnnotations shouldBe false }
+        },
     )
 
     include(
@@ -117,8 +118,6 @@ class KotlinPropertyFlagsTest : FreeSpec({
             withClue("isDelegation") { it.isDelegation shouldBe false }
             withClue("isSynthesized") { it.isSynthesized shouldBe false }
             withClue("isVar") { it.isVar shouldBe false }
-            withClue("hasGetter") { it.hasGetter shouldBe true }
-            withClue("hasSetter") { it.hasSetter shouldBe false }
             withClue("isConst") { it.isConst shouldBe true }
             withClue("isLateinit") { it.isLateinit shouldBe false }
             withClue("hasConstant") { it.hasConstant shouldBe true }
@@ -126,9 +125,10 @@ class KotlinPropertyFlagsTest : FreeSpec({
             withClue("isDelegated") { it.isDelegated shouldBe false }
             withClue("isExpect") { it.isExpect shouldBe false }
             withClue("isMovedFromInterfaceCompanion") { it.isMovedFromInterfaceCompanion shouldBe false }
+            withClue("hasAnnotationsInBytecode") { it.hasAnnotationsInBytecode shouldBe false }
 
-            withClue("hasAnnotations") { it.common.hasAnnotations shouldBe false }
-        }
+            withClue("hasAnnotations") { it.hasAnnotations shouldBe false }
+        },
     )
 
     include(
@@ -140,8 +140,6 @@ class KotlinPropertyFlagsTest : FreeSpec({
             withClue("isDelegation") { it.isDelegation shouldBe false }
             withClue("isSynthesized") { it.isSynthesized shouldBe false }
             withClue("isVar") { it.isVar shouldBe false }
-            withClue("hasGetter") { it.hasGetter shouldBe true }
-            withClue("hasSetter") { it.hasSetter shouldBe false }
             withClue("isConst") { it.isConst shouldBe false }
             withClue("isLateinit") { it.isLateinit shouldBe false }
             withClue("hasConstant") { it.hasConstant shouldBe true }
@@ -149,9 +147,10 @@ class KotlinPropertyFlagsTest : FreeSpec({
             withClue("isDelegated") { it.isDelegated shouldBe false }
             withClue("isExpect") { it.isExpect shouldBe false }
             withClue("isMovedFromInterfaceCompanion") { it.isMovedFromInterfaceCompanion shouldBe true }
+            withClue("hasAnnotationsInBytecode") { it.hasAnnotationsInBytecode shouldBe true }
 
-            withClue("hasAnnotations") { it.common.hasAnnotations shouldBe true }
-        }
+            withClue("hasAnnotations") { it.hasAnnotations shouldBe true }
+        },
     )
 
     include(
@@ -163,8 +162,6 @@ class KotlinPropertyFlagsTest : FreeSpec({
             withClue("isDelegation") { it.isDelegation shouldBe false }
             withClue("isSynthesized") { it.isSynthesized shouldBe false }
             withClue("isVar") { it.isVar shouldBe true }
-            withClue("hasGetter") { it.hasGetter shouldBe true }
-            withClue("hasSetter") { it.hasSetter shouldBe true }
             withClue("isConst") { it.isConst shouldBe false }
             withClue("isLateinit") { it.isLateinit shouldBe true }
             withClue("hasConstant") { it.hasConstant shouldBe false }
@@ -172,9 +169,10 @@ class KotlinPropertyFlagsTest : FreeSpec({
             withClue("isDelegated") { it.isDelegated shouldBe false }
             withClue("isExpect") { it.isExpect shouldBe false }
             withClue("isMovedFromInterfaceCompanion") { it.isMovedFromInterfaceCompanion shouldBe false }
+            withClue("hasAnnotationsInBytecode") { it.hasAnnotationsInBytecode shouldBe false }
 
-            withClue("hasAnnotations") { it.common.hasAnnotations shouldBe false }
-        }
+            withClue("hasAnnotations") { it.hasAnnotations shouldBe false }
+        },
     )
 
     include(
@@ -186,8 +184,6 @@ class KotlinPropertyFlagsTest : FreeSpec({
             withClue("isDelegation") { it.isDelegation shouldBe false }
             withClue("isSynthesized") { it.isSynthesized shouldBe false }
             withClue("isVar") { it.isVar shouldBe false }
-            withClue("hasGetter") { it.hasGetter shouldBe true }
-            withClue("hasSetter") { it.hasSetter shouldBe false }
             withClue("isConst") { it.isConst shouldBe false }
             withClue("isLateinit") { it.isLateinit shouldBe false }
             withClue("hasConstant") { it.hasConstant shouldBe false }
@@ -195,9 +191,32 @@ class KotlinPropertyFlagsTest : FreeSpec({
             withClue("isDelegated") { it.isDelegated shouldBe true }
             withClue("isExpect") { it.isExpect shouldBe false }
             withClue("isMovedFromInterfaceCompanion") { it.isMovedFromInterfaceCompanion shouldBe false }
+            withClue("hasAnnotationsInBytecode") { it.hasAnnotationsInBytecode shouldBe false }
 
-            withClue("hasAnnotations") { it.common.hasAnnotations shouldBe false }
-        }
+            withClue("hasAnnotations") { it.hasAnnotations shouldBe false }
+        },
+    )
+
+    include(
+        "Given an annotated property",
+        testPropertyFlags(programClassPool.getClass("TestKt"), "annotationProperty") {
+
+            withClue("isDeclared") { it.isDeclared shouldBe true }
+            withClue("isFakeOverride") { it.isFakeOverride shouldBe false }
+            withClue("isDelegation") { it.isDelegation shouldBe false }
+            withClue("isSynthesized") { it.isSynthesized shouldBe false }
+            withClue("isVar") { it.isVar shouldBe false }
+            withClue("isConst") { it.isConst shouldBe false }
+            withClue("isLateinit") { it.isLateinit shouldBe false }
+            withClue("hasConstant") { it.hasConstant shouldBe true }
+            withClue("isExternal") { it.isExternal shouldBe false }
+            withClue("isDelegated") { it.isDelegated shouldBe false }
+            withClue("isExpect") { it.isExpect shouldBe false }
+            withClue("isMovedFromInterfaceCompanion") { it.isMovedFromInterfaceCompanion shouldBe false }
+            withClue("hasAnnotationsInBytecode") { it.hasAnnotationsInBytecode shouldBe true }
+
+            withClue("hasAnnotations") { it.hasAnnotations shouldBe true }
+        },
     )
 
     // TODO(T5480): more tests to cover isFakeOverride, isDelegation, isSynthesized, isExternal, isExpect
@@ -207,12 +226,11 @@ private fun createVisitor(typeName: String, typeVisitor: KotlinPropertyVisitor):
     AllPropertyVisitor(
         KotlinPropertyFilter(
             Predicate { it.name == typeName },
-            typeVisitor
-        )
+            typeVisitor,
+        ),
     )
 
 private fun testPropertyFlags(clazz: Clazz, propName: String, flags: (KotlinPropertyFlags) -> Unit) = funSpec {
-
     test("Then $propName flags should be initialized correctly") {
         val propertyVisitor = spyk<KotlinPropertyVisitor>()
         clazz.accept(ReferencedKotlinMetadataVisitor(createVisitor(propName, propertyVisitor)))
@@ -221,7 +239,7 @@ private fun testPropertyFlags(clazz: Clazz, propName: String, flags: (KotlinProp
             propertyVisitor.visitAnyProperty(
                 clazz,
                 ofType(KotlinDeclarationContainerMetadata::class),
-                withArg { flags.invoke(it.flags) }
+                withArg { flags.invoke(it.flags) },
             )
         }
     }
@@ -234,7 +252,7 @@ private fun testPropertyFlags(clazz: Clazz, propName: String, flags: (KotlinProp
             propertyVisitor.visitAnyProperty(
                 clazz,
                 ofType(KotlinDeclarationContainerMetadata::class),
-                withArg { flags.invoke(it.flags) }
+                withArg { flags.invoke(it.flags) },
             )
         }
     }

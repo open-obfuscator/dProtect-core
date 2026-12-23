@@ -39,8 +39,8 @@ class KotlinTypeFlagsTest : FreeSpec({
             @Suppress("UNUSED_PARAMETER")
             fun foo(bar: suspend () -> Unit, string: String): Int? = 42
             fun <T> elvisLike(x: T, y: T & Any): T & Any = x ?: y
-            """
-        )
+            """,
+        ),
     ).programClassPool.getClass("TestKt")
 
     "Given a non-nullable type" - {
@@ -55,9 +55,7 @@ class KotlinTypeFlagsTest : FreeSpec({
                     withArg {
                         it.flags.isNullable shouldBe false
                         it.flags.isSuspend shouldBe false
-
-                        it.flags.common.hasAnnotations shouldBe false
-                    }
+                    },
                 )
             }
         }
@@ -73,9 +71,7 @@ class KotlinTypeFlagsTest : FreeSpec({
                     withArg {
                         it.flags.isNullable shouldBe false
                         it.flags.isSuspend shouldBe false
-
-                        it.flags.common.hasAnnotations shouldBe false
-                    }
+                    },
                 )
             }
         }
@@ -93,9 +89,7 @@ class KotlinTypeFlagsTest : FreeSpec({
                     withArg {
                         it.flags.isNullable shouldBe true
                         it.flags.isSuspend shouldBe false
-
-                        it.flags.common.hasAnnotations shouldBe false
-                    }
+                    },
                 )
             }
         }
@@ -110,9 +104,7 @@ class KotlinTypeFlagsTest : FreeSpec({
                     clazz,
                     withArg {
                         it.flags.isNullable shouldBe true
-
-                        it.flags.common.hasAnnotations shouldBe false
-                    }
+                    },
                 )
             }
         }
@@ -130,9 +122,7 @@ class KotlinTypeFlagsTest : FreeSpec({
                     withArg {
                         it.flags.isNullable shouldBe false
                         it.flags.isSuspend shouldBe true
-
-                        it.flags.common.hasAnnotations shouldBe false
-                    }
+                    },
                 )
             }
         }
@@ -148,9 +138,7 @@ class KotlinTypeFlagsTest : FreeSpec({
                     withArg {
                         it.flags.isNullable shouldBe false
                         it.flags.isSuspend shouldBe true
-
-                        it.flags.common.hasAnnotations shouldBe false
-                    }
+                    },
                 )
             }
         }
@@ -169,9 +157,7 @@ class KotlinTypeFlagsTest : FreeSpec({
                         it.flags.isNullable shouldBe false
                         it.flags.isSuspend shouldBe false
                         it.flags.isDefinitelyNonNull shouldBe true
-
-                        it.flags.common.hasAnnotations shouldBe false
-                    }
+                    },
                 )
             }
         }
@@ -186,9 +172,107 @@ class KotlinTypeFlagsTest : FreeSpec({
                     clazz,
                     withArg {
                         it.flags.isDefinitelyNonNull shouldBe true
-                    }
+                    },
                 )
             }
+        }
+    }
+
+    "Given a type argument with name annotation" - {
+        val clazz = ClassPoolBuilder.fromSource(
+            KotlinSource(
+                "Test.kt",
+                """
+                val namedParam: (test: String) -> Unit = {}
+                """,
+            ),
+        ).programClassPool.getClass("TestKt")
+
+        "Then the flags should be initialized correctly" {
+            clazz.accept(
+                ReferencedKotlinMetadataVisitor(
+                    AllTypeVisitor(
+                        KotlinTypeFilter(
+                            {
+                                it.className == "kotlin/Function1" && it.typeArguments.size == 2
+                            },
+                            { _, kotlinTypeMetadata ->
+                                kotlinTypeMetadata.typeArguments?.get(0)?.flags?.isNullable shouldBe false
+                                kotlinTypeMetadata.typeArguments?.get(0)?.flags?.isSuspend shouldBe false
+                                kotlinTypeMetadata.typeArguments?.get(0)?.flags?.isDefinitelyNonNull shouldBe false
+                            },
+                        ),
+                    ),
+                ),
+            )
+        }
+
+        "Then the flags should be written and re-initialized correctly" {
+            clazz.accept(
+                ReWritingMetadataVisitor(
+                    AllTypeVisitor(
+                        KotlinTypeFilter(
+                            {
+                                it.className == "kotlin/Function1" && it.typeArguments.size == 2
+                            },
+                            { _, kotlinTypeMetadata ->
+                                kotlinTypeMetadata.typeArguments?.get(0)?.flags?.isNullable shouldBe false
+                                kotlinTypeMetadata.typeArguments?.get(0)?.flags?.isSuspend shouldBe false
+                                kotlinTypeMetadata.typeArguments?.get(0)?.flags?.isDefinitelyNonNull shouldBe false
+                            },
+                        ),
+                    ),
+                ),
+            )
+        }
+    }
+
+    "Given a nullable type argument" - {
+        val clazz = ClassPoolBuilder.fromSource(
+            KotlinSource(
+                "Test.kt",
+                """
+                val namedParam: (String?) -> Unit = {}
+                """,
+            ),
+        ).programClassPool.getClass("TestKt")
+
+        "Then the flags should be initialized correctly" {
+            clazz.accept(
+                ReferencedKotlinMetadataVisitor(
+                    AllTypeVisitor(
+                        KotlinTypeFilter(
+                            {
+                                it.className == "kotlin/Function1" && it.typeArguments.size == 2
+                            },
+                            { _, kotlinTypeMetadata ->
+                                kotlinTypeMetadata.typeArguments?.get(0)?.flags?.isNullable shouldBe true
+                                kotlinTypeMetadata.typeArguments?.get(0)?.flags?.isSuspend shouldBe false
+                                kotlinTypeMetadata.typeArguments?.get(0)?.flags?.isDefinitelyNonNull shouldBe false
+                            },
+                        ),
+                    ),
+                ),
+            )
+        }
+
+        "Then the flags should be written and re-initialized correctly" {
+            clazz.accept(
+                ReWritingMetadataVisitor(
+                    AllTypeVisitor(
+                        KotlinTypeFilter(
+                            {
+                                it.className == "kotlin/Function1" && it.typeArguments.size == 2
+                            },
+                            { _, kotlinTypeMetadata ->
+                                kotlinTypeMetadata.typeArguments?.get(0)?.flags?.isNullable shouldBe true
+                                kotlinTypeMetadata.typeArguments?.get(0)?.flags?.isSuspend shouldBe false
+                                kotlinTypeMetadata.typeArguments?.get(0)?.flags?.isDefinitelyNonNull shouldBe false
+                            },
+                        ),
+                    ),
+                ),
+            )
         }
     }
 })
@@ -197,14 +281,14 @@ private fun createVisitor(className: String, typeVisitor: KotlinTypeVisitor): Ko
     AllTypeVisitor(
         KotlinTypeFilter(
             { it.className == className },
-            typeVisitor
-        )
+            typeVisitor,
+        ),
     )
 
 private fun createVisitor(typeParamId: Int, typeVisitor: KotlinTypeVisitor): KotlinMetadataVisitor =
     AllTypeVisitor(
         KotlinTypeFilter(
             { it.typeParamID == typeParamId },
-            typeVisitor
-        )
+            typeVisitor,
+        ),
     )
