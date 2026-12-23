@@ -21,17 +21,18 @@ package proguard.analysis.cpa.interfaces;
 import java.util.Collection;
 
 /**
- * The {@link StopOperator} decides if {@link Algorithm} should stop.
+ * The {@link StopOperator} decides if {@link proguard.analysis.cpa.algorithms.CpaAlgorithm} should
+ * stop.
  *
- * @author Dmitry Ivanov
+ * @param <StateT> The type of the analyzed states.
  */
-public interface StopOperator
-{
+public interface StopOperator<StateT extends AbstractState<StateT>> {
 
-    /**
-     * The operator may decide based on the (generalized under the given {@code precision}) convergence.
-     * In this case it needs to look up the {@code abstractState} in the {@code reachedAbstractStates}.
-     * Otherwise, it can return {@code true} if sufficient information is collected, e.g., a safety property is violated.
-     */
-    boolean stop(AbstractState abstractState, Collection<? extends AbstractState> reachedAbstractStates, Precision precision);
+  /**
+   * The operator may decide based on the (generalized under the given {@code precision})
+   * convergence. In this case it needs to look up the {@code abstractState} in the {@code
+   * reachedAbstractStates}. Otherwise, it can return {@code true} if sufficient information is
+   * collected, e.g., a safety property is violated.
+   */
+  boolean stop(StateT abstractState, Collection<StateT> reachedAbstractStates, Precision precision);
 }

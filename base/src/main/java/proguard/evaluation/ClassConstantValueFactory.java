@@ -17,34 +17,39 @@
  */
 package proguard.evaluation;
 
-import proguard.classfile.*;
+import proguard.classfile.Clazz;
 import proguard.classfile.constant.ClassConstant;
+import proguard.evaluation.value.ReferenceValue;
 import proguard.evaluation.value.ValueFactory;
+import proguard.evaluation.value.object.AnalyzedObjectFactory;
+import proguard.evaluation.value.object.model.ClassModel;
 
 /**
- * This {@link ConstantValueFactory} creates <code>java.lang.Class</code>
- * {@link ReferenceValue} instances that correspond to specified constant
- * pool entries.
+ * This {@link ConstantValueFactory} creates <code>java.lang.Class</code> {@link ReferenceValue}
+ * instances that correspond to specified constant pool entries.
  *
  * @author Eric Lafortune
  */
-public class ClassConstantValueFactory
-extends      ConstantValueFactory
-{
-    public ClassConstantValueFactory(ValueFactory valueFactory)
-    {
-        super(valueFactory);
-    }
+public class ClassConstantValueFactory extends ConstantValueFactory {
+  public ClassConstantValueFactory(ValueFactory valueFactory) {
+    super(valueFactory);
+  }
 
+  // Implementations for ConstantVisitor.
 
-    // Implementations for ConstantVisitor.
+  @Override
+  public void visitClassConstant(Clazz clazz, ClassConstant classConstant) {
+    ClassModel model =
+        classConstant.referencedClass == null
+            ? new ClassModel(classConstant.getName(clazz))
+            : new ClassModel(classConstant.referencedClass);
 
-    public void visitClassConstant(Clazz clazz, ClassConstant classConstant)
-    {
-        // Create a Class reference instead of a reference to the class.
-        value = valueFactory.createReferenceValue(ClassConstants.TYPE_JAVA_LANG_CLASS,
-                                                  classConstant.javaLangClassClass,
-                                                  false,
-                                                  false);
-    }
+    // Create a Class reference instead of a reference to the class.
+    value =
+        valueFactory.createReferenceValue(
+            classConstant.javaLangClassClass,
+            false,
+            false,
+            AnalyzedObjectFactory.createModeled(model));
+  }
 }

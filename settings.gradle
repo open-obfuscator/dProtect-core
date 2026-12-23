@@ -1,13 +1,18 @@
-pluginManagement {
-    resolutionStrategy {
-        eachPlugin {
-            if (requested.id.id == 'io.github.gradle-nexus.publish-plugin') {
-                useVersion '1.1.0'
-            }
-        }
-    }
+plugins {
+	id 'org.gradle.toolchains.foojay-resolver-convention' version '1.0.0'
 }
+
+dependencyResolutionManagement {
+	repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS
+	repositories {
+		mavenCentral()
+		google()
+	}
+}
+
 rootProject.name = 'proguard-core-root'
+
+includeBuild('build-logic')
 
 include('base')
 include('android')
@@ -15,6 +20,12 @@ include('examples')
 include('tools')
 
 // Rename base as proguard-core for backwards compatibility
-project(':base').name = "dprotect-core"
+project(':base').name = "proguard-core"
 project(':android').name = 'proguard-core-android'
+project(':examples').name = 'proguard-core-examples'
 project(':tools').name = 'proguard-core-tools'
+
+gradle.beforeProject { project ->
+	project.group = 'com.guardsquare'
+	project.version = providers.gradleProperty('proguardCoreVersion').get()
+}

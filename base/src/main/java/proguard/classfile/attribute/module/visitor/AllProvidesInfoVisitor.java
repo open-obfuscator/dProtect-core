@@ -18,35 +18,31 @@
 package proguard.classfile.attribute.module.visitor;
 
 import proguard.classfile.Clazz;
-import proguard.classfile.attribute.*;
+import proguard.classfile.attribute.Attribute;
 import proguard.classfile.attribute.module.ModuleAttribute;
-import proguard.classfile.attribute.visitor.*;
+import proguard.classfile.attribute.module.ProvidesInfo;
+import proguard.classfile.attribute.visitor.AttributeVisitor;
 
 /**
- * This {@link AttributeVisitor} lets a given {@link ProvidesInfoVisitor} visit all
- * {@link ProvidesInfo} instances of the {@link ModuleAttribute} instances it visits.
+ * This {@link AttributeVisitor} lets a given {@link ProvidesInfoVisitor} visit all {@link
+ * ProvidesInfo} instances of the {@link ModuleAttribute} instances it visits.
  *
  * @author Joachim Vandersmissen
  */
-public class AllProvidesInfoVisitor
-implements   AttributeVisitor
-{
-    private final ProvidesInfoVisitor providesInfoVisitor;
+public class AllProvidesInfoVisitor implements AttributeVisitor {
+  private final ProvidesInfoVisitor providesInfoVisitor;
 
+  public AllProvidesInfoVisitor(ProvidesInfoVisitor providesInfoVisitor) {
+    this.providesInfoVisitor = providesInfoVisitor;
+  }
 
-    public AllProvidesInfoVisitor(ProvidesInfoVisitor providesInfoVisitor)
-    {
-        this.providesInfoVisitor = providesInfoVisitor;
-    }
+  // Implementations for AttributeVisitor.
 
+  @Override
+  public void visitAnyAttribute(Clazz clazz, Attribute attribute) {}
 
-    // Implementations for AttributeVisitor.
-
-    public void visitAnyAttribute(Clazz clazz, Attribute attribute) {}
-
-
-    public void visitModuleAttribute(Clazz clazz, ModuleAttribute moduleAttribute)
-    {
-        moduleAttribute.providesAccept(clazz, providesInfoVisitor);
-    }
+  @Override
+  public void visitModuleAttribute(Clazz clazz, ModuleAttribute moduleAttribute) {
+    moduleAttribute.providesAccept(clazz, providesInfoVisitor);
+  }
 }

@@ -21,37 +21,45 @@ package proguard.analysis.cpa.interfaces;
 /**
  * An {@link AbstractState} contains information about the program state.
  *
- * @author Dmitry Ivanov
+ * <p>Abstract states are meant as part of a join-semilattice representing the domain of the
+ * analysis and implement operations over this set. In particular the states should be able to
+ * determine whether they are below another state in the partial order and to calculate the least
+ * upper bound on the semilattice when another state is provided (i.e., join operation).
+ *
+ * @param <StateT> recursive generic type of the abstract state.
  */
-public interface AbstractState
-{
+public interface AbstractState<StateT extends AbstractState<StateT>> {
 
-    /**
-     * Returns the {@link Precision} used by the {@link PrecisionAdjustment}.
-     */
-    default Precision getPrecision()
-    {
-        return null;
-    }
+  /** Returns the {@link Precision} used by the {@link PrecisionAdjustment}. */
+  default Precision getPrecision() {
+    return null;
+  }
 
-    /**
-     * Creates a copy of itself.
-     */
-    AbstractState copy();
+  /** Creates a copy of itself. */
+  StateT copy();
 
-    /**
-     * Returns an abstract state for a given {@param name} if the state is composite, returns {@code self} otherwise.
-     */
-    default AbstractState getStateByName(String name)
-    {
-        return this;
-    }
+  // overrides for Object
 
-    // overrides for Object
+  @Override
+  boolean equals(Object obj);
 
-    @Override
-    boolean equals(Object obj);
+  @Override
+  int hashCode();
 
-    @Override
-    int hashCode();
+  /**
+   * Computes a join over itself and another abstract state {@code abstractState} (i.e., finds the
+   * least upper bound on the semilattice).
+   */
+  StateT join(StateT abstractState);
+
+  /**
+   * Compares itself to the {@code abstractState} (i.e., compare the states on the partial order
+   * provided by the domain of the analysis).
+   */
+  boolean isLessOrEqual(StateT abstractState);
+
+  /** Strictly compares itself to the {@code abstractState}. */
+  default boolean isLess(StateT abstractStateT) {
+    return isLessOrEqual(abstractStateT) && !equals(abstractStateT);
+  }
 }

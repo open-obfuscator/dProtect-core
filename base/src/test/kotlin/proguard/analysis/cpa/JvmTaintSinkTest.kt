@@ -5,9 +5,9 @@ import io.kotest.matchers.shouldBe
 import proguard.analysis.CallResolver
 import proguard.analysis.cpa.jvm.domain.memory.BamLocationDependentJvmMemoryLocation
 import proguard.analysis.cpa.jvm.domain.taint.JvmInvokeTaintSink
-import proguard.analysis.cpa.jvm.domain.taint.JvmTaintMemoryLocationBamCpaRun
-import proguard.analysis.cpa.jvm.domain.taint.JvmTaintSource
+import proguard.analysis.cpa.jvm.domain.taint.JvmMethodTaintSource
 import proguard.analysis.cpa.jvm.util.CfaUtil
+import proguard.analysis.cpa.util.TaintAnalyzer
 import proguard.analysis.datastructure.callgraph.Call
 import proguard.analysis.datastructure.callgraph.CallGraph
 import proguard.classfile.ClassPool
@@ -49,16 +49,16 @@ class JvmTaintSinkTest : FreeSpec({
                         }
                     
                     }
-            """.trimIndent()
+            """.trimIndent(),
         ),
-        javacArguments = listOf("-source", "1.8", "-target", "1.8")
+        javacArguments = listOf("-source", "1.8", "-target", "1.8"),
     ).programClassPool
     val callGraph = CallGraph()
     val resolver = CallResolver
         .Builder(
             classPool,
             ClassPool(),
-            callGraph
+            callGraph,
         )
         .setEvaluateAllCode(true)
         .build()
@@ -67,12 +67,12 @@ class JvmTaintSinkTest : FreeSpec({
     val interproceduralCfa = CfaUtil.createInterproceduralCfaFromClassPoolAndCallGraph(classPool, callGraph)
 
     val taintSourceReturnSignature = MethodSignature("A", "source", "()Ljava/lang/String;")
-    val taintSourceReturn = JvmTaintSource(
+    val taintSourceReturn = JvmMethodTaintSource(
         taintSourceReturnSignature,
         false,
         true,
         setOf(),
-        setOf()
+        setOf(),
     )
 
     val taintSinkArgumentLastSignature = MethodSignature("A", "sink", "(Ljava/lang/String;)V")
@@ -81,22 +81,21 @@ class JvmTaintSinkTest : FreeSpec({
         { c -> callGraph.incoming[c.target]!!.maxOf { it.caller.offset } == c.caller.offset },
         false,
         setOf(1),
-        setOf()
+        setOf(),
     )
 
     val mainSignature = MethodSignature("A", "main", "()V")
 
     "Call filter selects the correct call" {
 
-        val taintMemoryLocationCpaRun = JvmTaintMemoryLocationBamCpaRun
-            .Builder()
-            .setCfa(interproceduralCfa)
-            .setMainSignature(mainSignature)
-            .setTaintSources(setOf(taintSourceReturn))
-            .setTaintSinks(setOf(taintSinkArgumentLast))
-            .build()
+        val taintAnalyzer =
+            TaintAnalyzer.Builder(interproceduralCfa, setOf(taintSourceReturn), setOf(taintSinkArgumentLast))
+                .build()
+        val result = taintAnalyzer.analyze(mainSignature).traceReconstructionResult
 
-        val traces = taintMemoryLocationCpaRun.extractLinearTraces()
+        interproceduralCfa.clear()
+
+        val traces = result.extractLinearTraces()
         traces.size shouldBe 1
         getSinkCall(traces.first()) shouldBe callGraph.incoming[taintSinkArgumentLastSignature]!!.maxBy { it.caller.offset }
     }

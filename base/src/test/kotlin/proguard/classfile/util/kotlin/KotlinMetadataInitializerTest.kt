@@ -25,6 +25,7 @@ import io.mockk.verify
 import proguard.classfile.Clazz
 import proguard.classfile.MethodSignature
 import proguard.classfile.editor.MemberReferenceFixer
+import proguard.classfile.kotlin.KotlinConstants
 import proguard.classfile.kotlin.KotlinSyntheticClassKindMetadata
 import proguard.classfile.kotlin.visitor.AllFunctionVisitor
 import proguard.classfile.kotlin.visitor.KotlinFunctionVisitor
@@ -49,8 +50,8 @@ class KotlinMetadataInitializerTest : FreeSpec({
             val property: String = "FOO"
 
             class Foo
-                """.trimIndent()
-            )
+                """.trimIndent(),
+            ),
         )
 
         "Then the file facade ownerClassName should be correct" {
@@ -59,8 +60,8 @@ class KotlinMetadataInitializerTest : FreeSpec({
             programClassPool.classesAccept(
                 "TestKt",
                 ReferencedKotlinMetadataVisitor(
-                    KotlinDeclarationContainerFilter(declarationContainerVisitor)
-                )
+                    KotlinDeclarationContainerFilter(declarationContainerVisitor),
+                ),
             )
 
             verify(exactly = 1) {
@@ -68,7 +69,7 @@ class KotlinMetadataInitializerTest : FreeSpec({
                     programClassPool.getClass("TestKt"),
                     withArg {
                         it.ownerClassName = "TestKt"
-                    }
+                    },
                 )
             }
         }
@@ -79,8 +80,8 @@ class KotlinMetadataInitializerTest : FreeSpec({
             programClassPool.classesAccept(
                 "Foo",
                 ReferencedKotlinMetadataVisitor(
-                    KotlinDeclarationContainerFilter(declarationContainerVisitor)
-                )
+                    KotlinDeclarationContainerFilter(declarationContainerVisitor),
+                ),
             )
 
             verify(exactly = 1) {
@@ -88,7 +89,7 @@ class KotlinMetadataInitializerTest : FreeSpec({
                     programClassPool.getClass("Foo"),
                     withArg {
                         it.ownerClassName = "Foo"
-                    }
+                    },
                 )
             }
         }
@@ -107,16 +108,16 @@ class KotlinMetadataInitializerTest : FreeSpec({
                         mv = {1, 4, 0}
                     )
                     public class TestKotlin1dot4Metadata { }
-                """.trimIndent()
-            )
+                """.trimIndent(),
+            ),
         )
         "Then the metadata should be parsed correctly" {
             val visitor = spyk<KotlinMetadataVisitor>()
             programClassPool.classesAccept(
                 MultiClassVisitor(
                     KotlinMetadataInitializer { _, _ -> },
-                    ReferencedKotlinMetadataVisitor(visitor)
-                )
+                    ReferencedKotlinMetadataVisitor(visitor),
+                ),
             )
 
             verify {
@@ -125,7 +126,7 @@ class KotlinMetadataInitializerTest : FreeSpec({
                     withArg {
                         it.className shouldBe "TestKotlin1dot4Metadata"
                         it.mv shouldBe arrayOf(1, 4, 0)
-                    }
+                    },
                 )
             }
         }
@@ -143,9 +144,9 @@ class KotlinMetadataInitializerTest : FreeSpec({
                         mv = {9999, 0, 0}
                     )
                     public class TestKotlin9999Metadata { }
-                """.trimIndent()
+                """.trimIndent(),
             ),
-            initialize = false
+            initialize = false,
         )
         "Then the metadata initializer should print a warning" {
             val visitor = spyk<KotlinMetadataVisitor>()
@@ -153,8 +154,8 @@ class KotlinMetadataInitializerTest : FreeSpec({
             programClassPool.classesAccept(
                 MultiClassVisitor(
                     KotlinMetadataInitializer { _, s -> message = s },
-                    ReferencedKotlinMetadataVisitor(visitor)
-                )
+                    ReferencedKotlinMetadataVisitor(visitor),
+                ),
             )
             message shouldBe "Encountered corrupt @kotlin/Metadata for class TestKotlin9999Metadata (version 9999.0.0)."
         }
@@ -171,9 +172,9 @@ class KotlinMetadataInitializerTest : FreeSpec({
                         k = 1
                     )
                     public class TestKotlinVersionMissingMetadata { }
-                """.trimIndent()
+                """.trimIndent(),
             ),
-            initialize = false
+            initialize = false,
         )
         "Then the metadata initializer should print a warning" {
             val visitor = spyk<KotlinMetadataVisitor>()
@@ -181,8 +182,8 @@ class KotlinMetadataInitializerTest : FreeSpec({
             programClassPool.classesAccept(
                 MultiClassVisitor(
                     KotlinMetadataInitializer { _, s -> message = s },
-                    ReferencedKotlinMetadataVisitor(visitor)
-                )
+                    ReferencedKotlinMetadataVisitor(visitor),
+                ),
             )
             message shouldBe "Encountered corrupt @kotlin/Metadata for class TestKotlinVersionMissingMetadata (version unknown)."
         }
@@ -201,16 +202,16 @@ class KotlinMetadataInitializerTest : FreeSpec({
                         mv = {1, 4, 0}
                     )
                     public class TestKotlin1dot4Metadata { }
-                """.trimIndent()
-            )
+                """.trimIndent(),
+            ),
         )
 
         libraryClassPool.classAccept(
             "kotlin/Metadata",
             ClassRenamer(
                 { clazz -> clazz.name },
-                { clazz, member -> if (member.getName(clazz) == "k") "invalid" else member.getName(clazz) }
-            )
+                { clazz, member -> if (member.getName(clazz) == "k") "invalid" else member.getName(clazz) },
+            ),
         )
 
         programClassPool.classesAccept(MemberReferenceFixer(true))
@@ -221,8 +222,8 @@ class KotlinMetadataInitializerTest : FreeSpec({
             programClassPool.classesAccept(
                 MultiClassVisitor(
                     KotlinMetadataInitializer { _, s -> message = s },
-                    ReferencedKotlinMetadataVisitor(visitor)
-                )
+                    ReferencedKotlinMetadataVisitor(visitor),
+                ),
             )
             message shouldBe "Encountered corrupt Kotlin metadata in class TestKotlin1dot4Metadata. The metadata for this class will not be processed (Unknown Kotlin metadata field 'invalid')"
         }
@@ -237,8 +238,10 @@ class KotlinMetadataInitializerTest : FreeSpec({
                 fun main() {
                     foo { }
                 }
-                """.trimIndent()
-            )
+                """.trimIndent(),
+            ),
+            // Since Kotlin 2.0, the default is -Xlambdas=indy, which doesn't generate any metadata for us to verify.
+            kotlincArguments = listOf("-Xlambdas=class"),
         )
 
         "When the jvmSignature method name is <anonymous>" - {
@@ -247,8 +250,8 @@ class KotlinMetadataInitializerTest : FreeSpec({
 
             clazz.kotlinMetadataAccept(
                 AllFunctionVisitor(
-                    { _, _, func -> func.jvmSignature = MethodSignature(func.jvmSignature.className, "<anonymous>", func.jvmSignature.descriptor) }
-                )
+                    { _, _, func -> func.jvmSignature = MethodSignature(func.jvmSignature.className, "<anonymous>", func.jvmSignature.descriptor) },
+                ),
             )
             val logger: BiConsumer<Clazz, String> = spyk()
             clazz.accept(ClassReferenceInitializer(programClassPool, libraryClassPool))
@@ -262,14 +265,54 @@ class KotlinMetadataInitializerTest : FreeSpec({
                         withArg {
                             it.name shouldBe "<anonymous>"
                             it.referencedMethod shouldBe clazz.findMethod("invoke", null)
-                        }
+                        },
                     )
                 }
 
                 verify(exactly = 0) {
                     logger.accept(
                         ofType<Clazz>(),
-                        ofType<String>()
+                        ofType<String>(),
+                    )
+                }
+            }
+        }
+    }
+
+    "Given an anonymous suspended lambda function" - {
+        val (programClassPool, libraryClassPool) = ClassPoolBuilder.fromSource(
+            KotlinSource(
+                "Test.kt",
+                """
+                fun runIt(block: suspend () -> Unit) { }
+                fun caller() {
+                    runIt { println("hello") }
+                }
+                """.trimIndent(),
+            ),
+        )
+
+        "When the jvmSignature method name is <anonymous>" - {
+            val visitor = spyk<KotlinFunctionVisitor>()
+            val clazz = programClassPool.getClass("TestKt\$caller\$1")
+
+            clazz.kotlinMetadataAccept(
+                AllFunctionVisitor(
+                    { _, _, func -> func.jvmSignature = MethodSignature(func.jvmSignature.className, "<anonymous>", func.jvmSignature.descriptor) },
+                ),
+            )
+            clazz.accept(ClassReferenceInitializer(programClassPool, libraryClassPool))
+            clazz.kotlinMetadataAccept(AllFunctionVisitor(visitor))
+
+            "Then the referencedMethod should be initialized" {
+                verify(exactly = 1) {
+                    visitor.visitSyntheticFunction(
+                        clazz,
+                        ofType<KotlinSyntheticClassKindMetadata>(),
+                        withArg {
+                            it.name shouldBe "<anonymous>"
+                            it.referencedMethod shouldBe clazz.findMethod(KotlinConstants.METHOD_NAME_LAMBDA_INVOKE_SUSPEND, null)
+                        },
                     )
                 }
             }
@@ -282,8 +325,8 @@ class KotlinMetadataInitializerTest : FreeSpec({
                 "Test.java",
                 """
                 public class Test { }
-                """.trimIndent()
-            )
+                """.trimIndent(),
+            ),
         )
         "Then using the KotlinMetadataInitializer initialize function" - {
             val kotlinMetadataInitializer = KotlinMetadataInitializer { _, _ -> }
@@ -295,13 +338,13 @@ class KotlinMetadataInitializerTest : FreeSpec({
                 arrayOf("LTest;", "", "()V"),
                 0,
                 "",
-                ""
+                "",
             )
 
             "Then the metadata should be initialized correctly" {
                 val visitor = spyk<KotlinMetadataVisitor>()
                 programClassPool.classesAccept(
-                    ReferencedKotlinMetadataVisitor(visitor)
+                    ReferencedKotlinMetadataVisitor(visitor),
                 )
 
                 verify {
@@ -310,7 +353,7 @@ class KotlinMetadataInitializerTest : FreeSpec({
                         withArg {
                             it.className shouldBe "Test"
                             it.mv shouldBe arrayOf(1, 4, 0)
-                        }
+                        },
                     )
                 }
             }

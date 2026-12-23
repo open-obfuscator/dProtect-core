@@ -16,43 +16,47 @@
  * limitations under the License.
  */
 package proguard.util;
+
+import java.io.Serializable;
 import dprotect.util.ObfuscationProcessable;
 
 /**
- * Base interface for entities that need flags and/or additional information
- * when they are processed, typically by visitor classes.
- * <p/>
- * The processing flags provide simple boolean markers. In ProGuard, they
- * mark entities to be kept across processing steps, for example.
- * <p/>
- * The processing info provides any more general information. In ProGuard,
- * the contain relatively short-lived information inside processing steps.
+ * Base interface for entities that need flags and/or additional information when they are
+ * processed, typically by visitor classes.
+ *
+ * <p>The processing flags provide simple boolean markers. In ProGuard, they mark entities to be
+ * kept across processing steps, for example.
+ *
+ * <p>The processing info provides any more general information. In ProGuard, the contain relatively
+ * short-lived information inside processing steps.
  *
  * @author Johan Leys
  * @author Eric Lafortune
  */
-public interface Processable extends ObfuscationProcessable
-{
-    /**
-     * Sets the processing flags.
-     */
-    public void setProcessingFlags(int processingFlags);
+public interface Processable extends Serializable, ObfuscationProcessable {
+  /** Sets the processing flags. */
+  public void setProcessingFlags(int processingFlags);
 
+  /** Returns the processing flags. */
+  public int getProcessingFlags();
 
-    /**
-     * Returns the processing flags.
-     */
-    public int getProcessingFlags();
+  /** Adds all given flags to this processable. */
+  public void addProcessingFlags(int... flags);
 
+  /** Removes all given flags from this processable. */
+  public void removeProcessingFlags(int... flags);
 
-    /**
-     * Sets the processing information.
-     */
-    public void setProcessingInfo(Object processingInfo);
+  /** Checks whether all the given flags are set on this processable. */
+  public boolean hasProcessingFlags(int... flags);
 
+  /** Sets the processing information. */
+  public void setProcessingInfo(Object processingInfo);
 
-    /**
-     * Gets the processing information.
-     */
-    public Object getProcessingInfo();
+  /** Gets the processing information. */
+  public Object getProcessingInfo();
+
+  /** Accepts the given processable visitor. */
+  default void accept(ProcessableVisitor processableVisitor) {
+    processableVisitor.visitAnyProcessable(this);
+  }
 }

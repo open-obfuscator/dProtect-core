@@ -17,164 +17,219 @@
  */
 package proguard.classfile.kotlin;
 
+import java.util.List;
+import org.jetbrains.annotations.Nullable;
 import proguard.classfile.*;
 import proguard.classfile.kotlin.flags.*;
 import proguard.classfile.kotlin.visitor.*;
+import proguard.exception.ErrorId;
+import proguard.exception.ProguardCoreException;
 import proguard.util.*;
 
-import java.util.List;
+public class KotlinPropertyMetadata extends SimpleProcessable implements KotlinAnnotatable {
+  public String name;
 
-public class KotlinPropertyMetadata
-extends      SimpleProcessable
-{
-    public String name;
+  public KotlinPropertyFlags flags;
+  public KotlinTypeMetadata type;
+  public List<KotlinTypeParameterMetadata> typeParameters;
 
+  public KotlinPropertyAccessorMetadata getterMetadata;
+  @Nullable public KotlinPropertyAccessorMetadata setterMetadata;
 
-    public List<KotlinTypeParameterMetadata> typeParameters;
+  /**
+   * @deprecated Use {@link KotlinPropertyMetadata#setterParameter } instead. There can only be one
+   *     setter parameter but this old API used a list.
+   */
+  @Deprecated public List<KotlinValueParameterMetadata> setterParameters;
 
-    public KotlinTypeMetadata receiverType;
+  public KotlinValueParameterMetadata setterParameter;
 
-    public List<KotlinTypeMetadata> contextReceivers;
+  public List<KotlinAnnotation> annotations;
 
-    public List<KotlinValueParameterMetadata> setterParameters;
+  public KotlinTypeMetadata receiverType;
 
-    public KotlinTypeMetadata type;
+  @Deprecated public List<KotlinTypeMetadata> contextReceivers;
+  public List<KotlinValueParameterMetadata> contextParameters;
 
-    public KotlinVersionRequirementMetadata versionRequirement;
+  public KotlinVersionRequirementMetadata versionRequirement;
 
-    public KotlinPropertyFlags flags;
+  public List<KotlinAnnotation> extensionReceiverParameterAnnotations;
+  public List<KotlinAnnotation> backingFieldAnnotations;
+  public List<KotlinAnnotation> delegateFieldAnnotations;
 
-    public KotlinPropertyAccessorFlags getterFlags;
+  // Extensions.
+  public FieldSignature backingFieldSignature;
+  public Clazz referencedBackingFieldClass;
+  public Field referencedBackingField;
 
-    public KotlinPropertyAccessorFlags setterFlags;
+  public MethodSignature syntheticMethodForAnnotations;
 
-    // Extensions.
-    public FieldSignature  backingFieldSignature;
-    // Store the class where the referencedBackingField is declared.
-    public Clazz           referencedBackingFieldClass;
-    public Field           referencedBackingField;
-    public MethodSignature getterSignature;
-    public Method          referencedGetterMethod;
-    public MethodSignature setterSignature;
-    public Method          referencedSetterMethod;
+  public Clazz referencedSyntheticMethodClass;
+  public Method referencedSyntheticMethodForAnnotations;
 
-    public MethodSignature syntheticMethodForAnnotations;
+  public MethodSignature syntheticMethodForDelegate;
 
-    public Clazz           referencedSyntheticMethodClass;
-    public Method          referencedSyntheticMethodForAnnotations;
+  public Clazz referencedSyntheticMethodForDelegateClass;
+  public Method referencedSyntheticMethodForDelegateMethod;
 
-    public MethodSignature syntheticMethodForDelegate;
+  public KotlinPropertyMetadata(
+      KotlinPropertyFlags flags,
+      String name,
+      KotlinPropertyAccessorMetadata getterMetadata,
+      KotlinPropertyAccessorMetadata setterMetadata) {
+    this.name = name;
+    this.flags = flags;
+    this.getterMetadata = getterMetadata;
+    this.setterMetadata = setterMetadata;
+  }
 
-    public Clazz           referencedSyntheticMethodForDelegateClass;
-    public Method          referencedSyntheticMethodForDelegateMethod;
+  public void accept(
+      Clazz clazz,
+      KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
+      KotlinPropertyVisitor kotlinPropertyVisitor) {
+    kotlinPropertyVisitor.visitProperty(clazz, kotlinDeclarationContainerMetadata, this);
+  }
 
+  void acceptAsDelegated(
+      Clazz clazz,
+      KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
+      KotlinPropertyVisitor kotlinPropertyVisitor) {
+    kotlinPropertyVisitor.visitDelegatedProperty(clazz, kotlinDeclarationContainerMetadata, this);
+  }
 
-    public KotlinPropertyMetadata(KotlinPropertyFlags         flags,
-                                  String                      name,
-                                  KotlinPropertyAccessorFlags getterFlags,
-                                  KotlinPropertyAccessorFlags setterFlags)
-    {
-        this.name        = name;
-        this.flags       = flags;
-        this.getterFlags = getterFlags;
-        this.setterFlags = setterFlags;
+  public void typeAccept(
+      Clazz clazz,
+      KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
+      KotlinTypeVisitor kotlinTypeVisitor) {
+    if (type == null) {
+      throw new ProguardCoreException.Builder(
+              "Property type is null in class %s.", ErrorId.CLASSFILE_NULL_VALUES)
+          .errorParameters(clazz.getName())
+          .build();
     }
+    kotlinTypeVisitor.visitPropertyType(clazz, kotlinDeclarationContainerMetadata, this, type);
+  }
 
-
-    public void accept(Clazz                              clazz,
-                       KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
-                       KotlinPropertyVisitor              kotlinPropertyVisitor)
-    {
-        kotlinPropertyVisitor.visitProperty(clazz, kotlinDeclarationContainerMetadata, this);
+  public void receiverTypeAccept(
+      Clazz clazz,
+      KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
+      KotlinTypeVisitor kotlinTypeVisitor) {
+    if (receiverType != null) {
+      kotlinTypeVisitor.visitPropertyReceiverType(
+          clazz, kotlinDeclarationContainerMetadata, this, receiverType);
     }
+  }
 
-
-    void acceptAsDelegated(Clazz                              clazz,
-                           KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
-                           KotlinPropertyVisitor              kotlinPropertyVisitor)
-    {
-        kotlinPropertyVisitor.visitDelegatedProperty(clazz, kotlinDeclarationContainerMetadata, this);
+  public void contextReceiverTypesAccept(
+      Clazz clazz, KotlinMetadata kotlinMetadata, KotlinTypeVisitor kotlinTypeVisitor) {
+    if (contextReceivers != null) {
+      for (KotlinTypeMetadata contextReceiver : contextReceivers) {
+        kotlinTypeVisitor.visitPropertyContextReceiverType(
+            clazz, kotlinMetadata, this, contextReceiver);
+      }
     }
+  }
 
-
-    public void typeAccept(Clazz                              clazz,
-                           KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
-                           KotlinTypeVisitor                  kotlinTypeVisitor)
-    {
-        kotlinTypeVisitor.visitPropertyType(clazz, kotlinDeclarationContainerMetadata, this, type);
+  public void contextParameterValuesAccept(
+      Clazz clazz,
+      KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
+      KotlinValueParameterVisitor kotlinValueParameterVisitor) {
+    if (contextParameters != null) {
+      for (KotlinValueParameterMetadata contextParameter : contextParameters) {
+        kotlinValueParameterVisitor.visitPropertyContextParameter(
+            clazz, kotlinDeclarationContainerMetadata, this, contextParameter);
+      }
     }
+  }
 
+  /**
+   * @deprecated Use {@link #setterParameterAccept(Clazz, KotlinDeclarationContainerMetadata,
+   *     KotlinValueParameterVisitor)} instead.
+   */
+  @Deprecated
+  public void setterParametersAccept(
+      Clazz clazz,
+      KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
+      KotlinValueParameterVisitor kotlinValueParameterVisitor) {
+    setterParameterAccept(clazz, kotlinDeclarationContainerMetadata, kotlinValueParameterVisitor);
+  }
 
-    public void receiverTypeAccept(Clazz                              clazz,
-                                   KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
-                                   KotlinTypeVisitor                  kotlinTypeVisitor)
-    {
-        if (receiverType != null)
-        {
-            kotlinTypeVisitor.visitPropertyReceiverType(clazz,
-                                                        kotlinDeclarationContainerMetadata,
-                                                        this,
-                                                        receiverType);
-        }
+  public void setterParameterAccept(
+      Clazz clazz,
+      KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
+      KotlinValueParameterVisitor kotlinValueParameterVisitor) {
+    if (setterParameter != null) {
+      setterParameter.accept(
+          clazz, kotlinDeclarationContainerMetadata, this, kotlinValueParameterVisitor);
     }
+  }
 
-    public void contextReceiverTypesAccept(Clazz             clazz,
-                                           KotlinMetadata    kotlinMetadata,
-                                           KotlinTypeVisitor kotlinTypeVisitor)
-    {
-        if (contextReceivers != null)
-        {
-            for (KotlinTypeMetadata contextReceiver : contextReceivers)
-            {
-                kotlinTypeVisitor.visitPropertyContextReceiverType(clazz, kotlinMetadata, this, contextReceiver);
-            }
-        }
+  public void propertyAccessorsAccept(
+      Clazz clazz,
+      KotlinMetadata kotlinMetadata,
+      KotlinPropertyAccessorVisitor kotlinPropertyAccessorVisitor) {
+    if (setterMetadata != null) {
+      setterMetadata.accept(clazz, kotlinMetadata, this, kotlinPropertyAccessorVisitor);
     }
-
-
-    public void setterParametersAccept(Clazz                              clazz,
-                                       KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
-                                       KotlinValueParameterVisitor        kotlinValueParameterVisitor)
-    {
-        for (KotlinValueParameterMetadata setterParameter : setterParameters)
-        {
-            setterParameter.accept(clazz, kotlinDeclarationContainerMetadata, this, kotlinValueParameterVisitor);
-        }
+    if (getterMetadata != null) {
+      getterMetadata.accept(clazz, kotlinMetadata, this, kotlinPropertyAccessorVisitor);
     }
+  }
 
-
-    public void typeParametersAccept(Clazz                              clazz,
-                                     KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
-                                     KotlinTypeParameterVisitor         kotlinTypeParameterVisitor)
-    {
-        for (KotlinTypeParameterMetadata typeParameter : typeParameters)
-        {
-            typeParameter.accept(clazz, kotlinDeclarationContainerMetadata, this, kotlinTypeParameterVisitor);
-        }
+  public void typeParametersAccept(
+      Clazz clazz,
+      KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
+      KotlinTypeParameterVisitor kotlinTypeParameterVisitor) {
+    if (typeParameters == null) {
+      throw new ProguardCoreException.Builder(
+              "Type parameters are null in class %s.", ErrorId.CLASSFILE_NULL_VALUES)
+          .errorParameters(clazz.getName())
+          .build();
     }
-
-
-    public void versionRequirementAccept(Clazz                              clazz,
-                                         KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
-                                         KotlinVersionRequirementVisitor    kotlinVersionRequirementVisitor)
-    {
-        if (versionRequirement != null)
-        {
-            versionRequirement.accept(clazz, kotlinDeclarationContainerMetadata, this, kotlinVersionRequirementVisitor);
-        }
+    for (KotlinTypeParameterMetadata typeParameter : typeParameters) {
+      typeParameter.accept(
+          clazz, kotlinDeclarationContainerMetadata, this, kotlinTypeParameterVisitor);
     }
+  }
 
-
-    // Implementations for Object.
-    @Override
-    public String toString()
-    {
-        return "Kotlin " +
-               (flags.isDelegated ? "delegated " : "") +
-               "property (" + name + " | " +
-               (backingFieldSignature != null ? "b" : "") +
-               (flags.hasGetter ? "g" + (getterFlags.isDefault ? "" : "+") : "") +
-               (flags.hasSetter ? "s" + (setterFlags.isDefault ? "" : "+") : "") +
-               ")";
+  public void versionRequirementAccept(
+      Clazz clazz,
+      KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
+      KotlinVersionRequirementVisitor kotlinVersionRequirementVisitor) {
+    if (versionRequirement != null) {
+      versionRequirement.accept(
+          clazz, kotlinDeclarationContainerMetadata, this, kotlinVersionRequirementVisitor);
     }
+  }
+
+  // Implementations for Object.
+  @Override
+  public String toString() {
+    return "Kotlin "
+        + (flags.isDelegated ? "delegated " : "")
+        + "property ("
+        + name
+        + " | "
+        + (backingFieldSignature != null ? "b" : "")
+        + "g"
+        + (getterMetadata.isDefault ? "" : "+")
+        + (flags.isVar ? "s" + (setterMetadata != null && setterMetadata.isDefault ? "" : "+") : "")
+        + ")";
+  }
+
+  @Override
+  public void annotationsAccept(Clazz clazz, KotlinAnnotationVisitor kotlinAnnotationVisitor) {
+    for (KotlinAnnotation annotation : annotations) {
+      kotlinAnnotationVisitor.visitPropertyAnnotation(clazz, this, annotation);
+    }
+    for (KotlinAnnotation annotation : extensionReceiverParameterAnnotations) {
+      kotlinAnnotationVisitor.visitPropertyAnnotation(clazz, this, annotation);
+    }
+    for (KotlinAnnotation annotation : backingFieldAnnotations) {
+      kotlinAnnotationVisitor.visitPropertyAnnotation(clazz, this, annotation);
+    }
+    for (KotlinAnnotation annotation : delegateFieldAnnotations) {
+      kotlinAnnotationVisitor.visitPropertyAnnotation(clazz, this, annotation);
+    }
+  }
 }

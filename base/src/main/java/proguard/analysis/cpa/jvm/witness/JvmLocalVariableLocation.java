@@ -19,60 +19,49 @@
 package proguard.analysis.cpa.jvm.witness;
 
 import java.util.Objects;
-import proguard.analysis.cpa.defaults.LatticeAbstractState;
+import proguard.analysis.cpa.interfaces.AbstractState;
 import proguard.analysis.cpa.jvm.state.JvmAbstractState;
 
-/**
- * The {@link JvmLocalVariableLocation} is a memory location at the local variable array.
- *
- * @author Dmitry Ivanov
- */
-public class JvmLocalVariableLocation
-    extends JvmMemoryLocation
-{
+/** The {@link JvmLocalVariableLocation} is a memory location at the local variable array. */
+public class JvmLocalVariableLocation extends JvmMemoryLocation {
 
-    public final int index;
+  public final int index;
 
-    /**
-     * Create a local variable location.
-     *
-     * @param index a position at the local variable array
-     */
-    public JvmLocalVariableLocation(int index)
-    {
-        this.index = index;
+  /**
+   * Create a local variable location.
+   *
+   * @param index a position at the local variable array
+   */
+  public JvmLocalVariableLocation(int index) {
+    this.index = index;
+  }
+
+  // implementations for MemoryLocation
+
+  @Override
+  public <T extends AbstractState<T>> T extractValueOrDefault(
+      JvmAbstractState<T> jvmState, T defaultValue) {
+    return jvmState.getVariableOrDefault(index, defaultValue);
+  }
+
+  // implementations for Object
+
+  @Override
+  public boolean equals(Object obj) {
+    if (!(obj instanceof JvmLocalVariableLocation)) {
+      return false;
     }
+    JvmLocalVariableLocation other = (JvmLocalVariableLocation) obj;
+    return index == other.index;
+  }
 
-    // implementations for MemoryLocation
+  @Override
+  public int hashCode() {
+    return Objects.hash(index);
+  }
 
-    @Override
-    public <T extends LatticeAbstractState> T extractValueOrDefault(JvmAbstractState abstractState, T defaultValue)
-    {
-        return (T) abstractState.getVariableOrDefault(index, defaultValue);
-    }
-
-    // implementations for Object
-
-    @Override
-    public boolean equals(Object obj)
-    {
-        if (!(obj instanceof JvmLocalVariableLocation))
-        {
-            return false;
-        }
-        JvmLocalVariableLocation other = (JvmLocalVariableLocation) obj;
-        return index == other.index;
-    }
-
-    @Override
-    public int hashCode()
-    {
-        return Objects.hash(index);
-    }
-
-    @Override
-    public String toString()
-    {
-        return "JvmLocalVariableLocation(" + index + ")";
-    }
+  @Override
+  public String toString() {
+    return "JvmLocalVariableLocation(" + index + ")";
+  }
 }

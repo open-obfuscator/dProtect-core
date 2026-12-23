@@ -19,7 +19,7 @@
 package proguard.classfile.kotlin.flags
 
 import io.kotest.assertions.withClue
-import io.kotest.core.spec.style.FreeSpec
+import io.kotest.core.spec.style.BehaviorSpec
 import io.kotest.core.spec.style.funSpec
 import io.kotest.matchers.shouldBe
 import io.mockk.spyk
@@ -35,7 +35,7 @@ import proguard.testutils.KotlinSource
 import proguard.testutils.ReWritingMetadataVisitor
 import java.util.function.Predicate
 
-class KotlinValueParameterFlagsTest : FreeSpec({
+class KotlinValueParameterFlagsTest : BehaviorSpec({
     val (programClassPool, _) = ClassPoolBuilder.fromSource(
         KotlinSource(
             "Test.kt",
@@ -50,8 +50,12 @@ class KotlinValueParameterFlagsTest : FreeSpec({
              @Suppress("NOTHING_TO_INLINE")
              inline fun foo4(noinline noinlineVPWithDefault: () -> Unit = {}) = noinlineVPWithDefault
              inline fun foo5(crossinline crossinlineVPWithDefault: () -> Unit = {}) = crossinlineVPWithDefault()
-            """
-        )
+
+             annotation class Ann
+
+             fun foo6(@Ann annotatedValue: String) = annotatedValue
+            """,
+        ),
     )
 
     include(
@@ -61,8 +65,8 @@ class KotlinValueParameterFlagsTest : FreeSpec({
             withClue("isNoInline") { it.isNoInline shouldBe false }
             withClue("isCrossInline") { it.isCrossInline shouldBe false }
 
-            withClue("hasAnnotations") { it.common.hasAnnotations shouldBe false }
-        }
+            withClue("hasAnnotations") { it.hasAnnotations shouldBe false }
+        },
     )
 
     include(
@@ -72,8 +76,8 @@ class KotlinValueParameterFlagsTest : FreeSpec({
             withClue("isNoInline") { it.isNoInline shouldBe false }
             withClue("isCrossInline") { it.isCrossInline shouldBe false }
 
-            withClue("hasAnnotations") { it.common.hasAnnotations shouldBe false }
-        }
+            withClue("hasAnnotations") { it.hasAnnotations shouldBe false }
+        },
     )
 
     include(
@@ -83,8 +87,8 @@ class KotlinValueParameterFlagsTest : FreeSpec({
             withClue("isNoInline") { it.isNoInline shouldBe true }
             withClue("isCrossInline") { it.isCrossInline shouldBe false }
 
-            withClue("hasAnnotations") { it.common.hasAnnotations shouldBe false }
-        }
+            withClue("hasAnnotations") { it.hasAnnotations shouldBe false }
+        },
     )
 
     include(
@@ -94,8 +98,8 @@ class KotlinValueParameterFlagsTest : FreeSpec({
             withClue("isNoInline") { it.isNoInline shouldBe false }
             withClue("isCrossInline") { it.isCrossInline shouldBe true }
 
-            withClue("hasAnnotations") { it.common.hasAnnotations shouldBe false }
-        }
+            withClue("hasAnnotations") { it.hasAnnotations shouldBe false }
+        },
     )
 
     include(
@@ -105,8 +109,8 @@ class KotlinValueParameterFlagsTest : FreeSpec({
             withClue("isNoInline") { it.isNoInline shouldBe true }
             withClue("isCrossInline") { it.isCrossInline shouldBe false }
 
-            withClue("hasAnnotations") { it.common.hasAnnotations shouldBe false }
-        }
+            withClue("hasAnnotations") { it.hasAnnotations shouldBe false }
+        },
     )
 
     include(
@@ -116,8 +120,20 @@ class KotlinValueParameterFlagsTest : FreeSpec({
             withClue("isNoInline") { it.isNoInline shouldBe false }
             withClue("isCrossInline") { it.isCrossInline shouldBe true }
 
-            withClue("hasAnnotations") { it.common.hasAnnotations shouldBe false }
-        }
+            withClue("hasAnnotations") { it.hasAnnotations shouldBe false }
+        },
+    )
+
+    include(
+        "Given an annotated value parameter with default value",
+        testValueParameterFlags(programClassPool.getClass("TestKt"), "annotatedValue") {
+            withClue("hasDefaultValue") { it.hasDefaultValue shouldBe false }
+            withClue("isNoInline") { it.isNoInline shouldBe false }
+            withClue("isCrossInline") { it.isCrossInline shouldBe false }
+            withClue("hasAnnotationsInBytecode") { it.hasAnnotationsInBytecode shouldBe true }
+
+            withClue("hasAnnotations") { it.hasAnnotations shouldBe true }
+        },
     )
 })
 
@@ -125,12 +141,11 @@ private fun createVisitor(valueParameterName: String, valueParameterVisitor: Kot
     AllValueParameterVisitor(
         KotlinValueParameterFilter(
             Predicate { it.parameterName == valueParameterName },
-            valueParameterVisitor
-        )
+            valueParameterVisitor,
+        ),
     )
 
 private fun testValueParameterFlags(clazz: Clazz, propName: String, flags: (KotlinValueParameterFlags) -> Unit) = funSpec {
-
     test("Then $propName flags should be initialized correctly") {
         val propertyVisitor = spyk<KotlinValueParameterVisitor>()
         clazz.accept(ReferencedKotlinMetadataVisitor(createVisitor(propName, propertyVisitor)))
@@ -138,7 +153,7 @@ private fun testValueParameterFlags(clazz: Clazz, propName: String, flags: (Kotl
         verify {
             propertyVisitor.visitAnyValueParameter(
                 clazz,
-                withArg { flags.invoke(it.flags) }
+                withArg { flags.invoke(it.flags) },
             )
         }
     }
@@ -150,7 +165,7 @@ private fun testValueParameterFlags(clazz: Clazz, propName: String, flags: (Kotl
         verify {
             propertyVisitor.visitAnyValueParameter(
                 clazz,
-                withArg { flags.invoke(it.flags) }
+                withArg { flags.invoke(it.flags) },
             )
         }
     }

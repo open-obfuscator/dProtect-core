@@ -18,7 +18,8 @@
 
 package proguard.analysis.cpa.defaults;
 
-import proguard.analysis.cpa.interfaces.AbstractDomain;
+import org.jetbrains.annotations.NotNull;
+import proguard.analysis.cpa.interfaces.AbortOperator;
 import proguard.analysis.cpa.interfaces.AbstractState;
 import proguard.analysis.cpa.interfaces.ConfigurableProgramAnalysis;
 import proguard.analysis.cpa.interfaces.MergeOperator;
@@ -31,80 +32,86 @@ import proguard.analysis.cpa.interfaces.TransferRelation;
 /**
  * The {@link SimpleCpa} is a {@link ConfigurableProgramAnalysis} wrapping its components.
  *
- * @author Dmitry Ivanov
+ * @param <StateT> The type of the analyzed states.
  */
-public class SimpleCpa
-    implements ConfigurableProgramAnalysis
-{
-    private final AbstractDomain      abstractDomain;
-    private final TransferRelation    transferRelation;
-    private final MergeOperator       mergeOperator;
-    private final StopOperator        stopOperator;
-    private final PrecisionAdjustment precisionAdjustment;
+public class SimpleCpa<StateT extends AbstractState<StateT>>
+    implements ConfigurableProgramAnalysis<StateT> {
+  private final TransferRelation<StateT> transferRelation;
+  private final MergeOperator<StateT> mergeOperator;
+  private final StopOperator<StateT> stopOperator;
+  private final PrecisionAdjustment precisionAdjustment;
+  private final AbortOperator abortOperator;
 
-    /**
-     * Create a simple CPA with a static precision adjustment.
-     *
-     * @param abstractDomain   a join-semilattice of {@link AbstractState}s defining the abstraction level of the analysis
-     * @param transferRelation a transfer relation specifying how successor states are computed
-     * @param mergeOperator    a merge operator defining how (and whether) the older {@link AbstractState} should be updated
-     *                         with the newly discovered {@link AbstractState}
-     * @param stopOperator     a stop operator deciding whether the successor state should be added to the {@link ReachedSet} based on the content of the latter
-     */
-    public SimpleCpa(AbstractDomain abstractDomain, TransferRelation transferRelation, MergeOperator mergeOperator, StopOperator stopOperator)
-    {
-        this(abstractDomain, transferRelation, mergeOperator, stopOperator, new StaticPrecisionAdjustment());
-    }
+  /**
+   * Create a simple CPA with a static precision adjustment.
+   *
+   * @param transferRelation a transfer relation specifying how successor states are computed
+   * @param mergeOperator a merge operator defining how (and whether) the older {@link
+   *     AbstractState} should be updated with the newly discovered {@link AbstractState}
+   * @param stopOperator a stop operator deciding whether the successor state should be added to the
+   *     {@link ReachedSet} based on the content of the latter
+   */
+  public SimpleCpa(
+      TransferRelation<StateT> transferRelation,
+      MergeOperator<StateT> mergeOperator,
+      StopOperator<StateT> stopOperator) {
+    this(
+        transferRelation,
+        mergeOperator,
+        stopOperator,
+        new StaticPrecisionAdjustment(),
+        NeverAbortOperator.INSTANCE);
+  }
 
-    /**
-     * Create a simple CPA from {@link ConfigurableProgramAnalysis} components.
-     *
-     * @param abstractDomain      a join-semilattice of {@link AbstractState}s defining the abstraction level of the analysis
-     * @param transferRelation    a transfer relation specifying how successor states are computed
-     * @param mergeOperator       a merge operator defining how (and whether) the older {@link AbstractState} should be updated
-     *                            with the newly discovered {@link AbstractState}
-     * @param stopOperator        a stop operator deciding whether the successor state should be added to the {@link ReachedSet} based on the content of the latter
-     * @param precisionAdjustment a precision adjustment selecting the {@link Precision} for the currently processed {@link AbstractState}
-     *                            considering the {@link ReachedSet} content
-     */
-    public SimpleCpa(AbstractDomain abstractDomain, TransferRelation transferRelation, MergeOperator mergeOperator, StopOperator stopOperator, PrecisionAdjustment precisionAdjustment)
-    {
-        this.abstractDomain = abstractDomain;
-        this.transferRelation = transferRelation;
-        this.mergeOperator = mergeOperator;
-        this.stopOperator = stopOperator;
-        this.precisionAdjustment = precisionAdjustment;
-    }
+  /**
+   * Create a simple CPA from {@link ConfigurableProgramAnalysis} components.
+   *
+   * @param transferRelation a transfer relation specifying how successor states are computed
+   * @param mergeOperator a merge operator defining how (and whether) the older {@link
+   *     AbstractState} should be updated with the newly discovered {@link AbstractState}
+   * @param stopOperator a stop operator deciding whether the successor state should be added to the
+   *     {@link ReachedSet} based on the content of the latter
+   * @param precisionAdjustment a precision adjustment selecting the {@link Precision} for the
+   *     currently processed {@link AbstractState} considering the {@link ReachedSet} content
+   * @param abortOperator an operator used to terminate the analysis prematurely.
+   */
+  public SimpleCpa(
+      TransferRelation<StateT> transferRelation,
+      MergeOperator<StateT> mergeOperator,
+      StopOperator<StateT> stopOperator,
+      PrecisionAdjustment precisionAdjustment,
+      AbortOperator abortOperator) {
+    this.transferRelation = transferRelation;
+    this.mergeOperator = mergeOperator;
+    this.stopOperator = stopOperator;
+    this.precisionAdjustment = precisionAdjustment;
+    this.abortOperator = abortOperator;
+  }
 
-    // implementations for ConfigurableProgramAnalysis
+  // implementations for ConfigurableProgramAnalysis
 
-    @Override
-    public AbstractDomain getAbstractDomain()
-    {
-        return abstractDomain;
-    }
+  @Override
+  public @NotNull TransferRelation<StateT> getTransferRelation() {
+    return transferRelation;
+  }
 
-    @Override
-    public TransferRelation getTransferRelation()
-    {
-        return transferRelation;
-    }
+  @Override
+  public @NotNull MergeOperator<StateT> getMergeOperator() {
+    return mergeOperator;
+  }
 
-    @Override
-    public MergeOperator getMergeOperator()
-    {
-        return mergeOperator;
-    }
+  @Override
+  public @NotNull StopOperator<StateT> getStopOperator() {
+    return stopOperator;
+  }
 
-    @Override
-    public StopOperator getStopOperator()
-    {
-        return stopOperator;
-    }
+  @Override
+  public @NotNull PrecisionAdjustment getPrecisionAdjustment() {
+    return precisionAdjustment;
+  }
 
-    @Override
-    public PrecisionAdjustment getPrecisionAdjustment()
-    {
-        return precisionAdjustment;
-    }
+  @Override
+  public @NotNull AbortOperator getAbortOperator() {
+    return abortOperator;
+  }
 }

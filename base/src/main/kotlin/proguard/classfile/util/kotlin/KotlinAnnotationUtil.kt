@@ -1,7 +1,7 @@
 /*
  * ProGuardCORE -- library to process Java bytecode.
  *
- * Copyright (c) 2002-2020 Guardsquare NV
+ * Copyright (c) 2002-2024 Guardsquare NV
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,30 +17,31 @@
  */
 package proguard.classfile.util.kotlin
 
-import kotlinx.metadata.KmAnnotation
-import kotlinx.metadata.KmAnnotationArgument
-import kotlinx.metadata.KmAnnotationArgument.AnnotationValue
-import kotlinx.metadata.KmAnnotationArgument.ArrayValue
-import kotlinx.metadata.KmAnnotationArgument.BooleanValue
-import kotlinx.metadata.KmAnnotationArgument.ByteValue
-import kotlinx.metadata.KmAnnotationArgument.CharValue
-import kotlinx.metadata.KmAnnotationArgument.DoubleValue
-import kotlinx.metadata.KmAnnotationArgument.EnumValue
-import kotlinx.metadata.KmAnnotationArgument.FloatValue
-import kotlinx.metadata.KmAnnotationArgument.IntValue
-import kotlinx.metadata.KmAnnotationArgument.KClassValue
-import kotlinx.metadata.KmAnnotationArgument.LongValue
-import kotlinx.metadata.KmAnnotationArgument.ShortValue
-import kotlinx.metadata.KmAnnotationArgument.StringValue
-import kotlinx.metadata.KmAnnotationArgument.UByteValue
-import kotlinx.metadata.KmAnnotationArgument.UIntValue
-import kotlinx.metadata.KmAnnotationArgument.ULongValue
-import kotlinx.metadata.KmAnnotationArgument.UShortValue
 import proguard.classfile.Clazz
 import proguard.classfile.kotlin.visitor.KotlinAnnotationArgumentVisitor
 import proguard.classfile.kotlin.visitor.KotlinAnnotationVisitor
 import java.util.function.BiConsumer
 import java.util.function.Consumer
+import kotlin.metadata.KmAnnotation
+import kotlin.metadata.KmAnnotationArgument
+import kotlin.metadata.KmAnnotationArgument.AnnotationValue
+import kotlin.metadata.KmAnnotationArgument.ArrayKClassValue
+import kotlin.metadata.KmAnnotationArgument.ArrayValue
+import kotlin.metadata.KmAnnotationArgument.BooleanValue
+import kotlin.metadata.KmAnnotationArgument.ByteValue
+import kotlin.metadata.KmAnnotationArgument.CharValue
+import kotlin.metadata.KmAnnotationArgument.DoubleValue
+import kotlin.metadata.KmAnnotationArgument.EnumValue
+import kotlin.metadata.KmAnnotationArgument.FloatValue
+import kotlin.metadata.KmAnnotationArgument.IntValue
+import kotlin.metadata.KmAnnotationArgument.KClassValue
+import kotlin.metadata.KmAnnotationArgument.LongValue
+import kotlin.metadata.KmAnnotationArgument.ShortValue
+import kotlin.metadata.KmAnnotationArgument.StringValue
+import kotlin.metadata.KmAnnotationArgument.UByteValue
+import kotlin.metadata.KmAnnotationArgument.UIntValue
+import kotlin.metadata.KmAnnotationArgument.ULongValue
+import kotlin.metadata.KmAnnotationArgument.UShortValue
 import proguard.classfile.kotlin.KotlinAnnotatable as ProGuardKotlinAnnotatable
 import proguard.classfile.kotlin.KotlinAnnotation as ProGuardKotlinAnnotation
 import proguard.classfile.kotlin.KotlinAnnotationArgument as ProGuardAnnotationArgument
@@ -71,11 +72,10 @@ fun convertAnnotation(kmAnnotation: KmAnnotation): ProGuardKotlinAnnotation = km
 @ExperimentalUnsignedTypes
 private fun KmAnnotation.toProGuardKotlinAnnotation(): ProGuardKotlinAnnotation =
     ProGuardKotlinAnnotation(
-        className,
-        arguments.map {
-            (key, value) ->
+        toProguardClassName(className),
+        arguments.map { (key, value) ->
             ProGuardAnnotationArgument(key, value.toProGuardKotlinAnnotationArgumentValue())
-        }
+        },
     )
 
 @ExperimentalUnsignedTypes
@@ -94,44 +94,63 @@ private fun KmAnnotationArgument.toProGuardKotlinAnnotationArgumentValue(): ProG
         is UIntValue -> ProGuardUIntValue(value.toInt())
         is ULongValue -> ProGuardULongValue(value.toLong())
         is StringValue -> ProGuardStringValue(value)
-        is KClassValue -> ProGuardClassValue(className, arrayDimensionCount)
-        is EnumValue -> ProGuardEnumValue(enumClassName, enumEntryName)
+        is KClassValue -> ProGuardClassValue(toProguardClassName(className))
+        is ArrayKClassValue -> ProGuardClassValue(toProguardClassName(className), arrayDimensionCount)
+        is EnumValue -> ProGuardEnumValue(toProguardClassName(enumClassName), enumEntryName)
         is AnnotationValue -> ProGuardAnnotationValue(annotation.toProGuardKotlinAnnotation())
         is ArrayValue -> ProGuardArrayValue(elements.map { it.toProGuardKotlinAnnotationArgumentValue() })
     }
 
 @ExperimentalUnsignedTypes
 class AnnotationConstructor(private val consumer: Consumer<KmAnnotation>) : KotlinAnnotationVisitor {
-    override fun visitAnyAnnotation(clazz: Clazz, annotatable: ProGuardKotlinAnnotatable, annotation: ProGuardKotlinAnnotation) =
+    override fun visitAnyAnnotation(
+        clazz: Clazz,
+        annotatable: ProGuardKotlinAnnotatable,
+        annotation: ProGuardKotlinAnnotation,
+    ) =
         with(mutableMapOf<String, KmAnnotationArgument>()) {
             // collect the arguments in a Map
             annotation.argumentsAccept(
                 clazz,
                 annotatable,
-                AnnotationArgumentConstructor { key, value -> this[key] = value }
+                AnnotationArgumentConstructor { key, value -> this[key] = value },
             )
             // Create the KmAnnotation with the arguments
-            consumer.accept(KmAnnotation(annotation.className, this))
+            consumer.accept(KmAnnotation(toKotlinClassName(annotation.className), this))
         }
 }
 
 @ExperimentalUnsignedTypes
-private class AnnotationArgumentConstructor(private val consumer: BiConsumer<String, KmAnnotationArgument>) : KotlinAnnotationArgumentVisitor {
+private fun toProguardClassName(kotlinClassName: String): String {
+    // Kotlin fully qualified name in the format: `org/foo/bar/Test.Inner`
+    return kotlinClassName.replace('.', '$')
+}
+
+@ExperimentalUnsignedTypes
+private fun toKotlinClassName(proguardClassName: String): String {
+    // Kotlin fully qualified name in the format: `org/foo/bar/Test.Inner`
+    return proguardClassName.replace('$', '.')
+}
+
+@ExperimentalUnsignedTypes
+private class AnnotationArgumentConstructor(private val consumer: BiConsumer<String, KmAnnotationArgument>) :
+    KotlinAnnotationArgumentVisitor {
 
     override fun visitAnyArgument(
         clazz: Clazz,
         annotatable: ProGuardKotlinAnnotatable,
         annotation: ProGuardKotlinAnnotation,
         argument: ProGuardAnnotationArgument,
-        value: ProGuardKotlinAnnotationArgumentValue
-    ) { }
+        value: ProGuardKotlinAnnotationArgumentValue,
+    ) {
+    }
 
     override fun visitUByteArgument(
         clazz: Clazz,
         annotatable: ProGuardKotlinAnnotatable,
         annotation: ProGuardKotlinAnnotation,
         argument: ProGuardAnnotationArgument,
-        value: ProGuardUByteValue
+        value: ProGuardUByteValue,
     ) = consumer.accept(argument.name, UByteValue(value.value.toUByte()))
 
     override fun visitUIntArgument(
@@ -139,7 +158,7 @@ private class AnnotationArgumentConstructor(private val consumer: BiConsumer<Str
         annotatable: ProGuardKotlinAnnotatable,
         annotation: ProGuardKotlinAnnotation,
         argument: ProGuardAnnotationArgument,
-        value: ProGuardUIntValue
+        value: ProGuardUIntValue,
     ) = consumer.accept(argument.name, UIntValue(value.value.toUInt()))
 
     override fun visitULongArgument(
@@ -147,7 +166,7 @@ private class AnnotationArgumentConstructor(private val consumer: BiConsumer<Str
         annotatable: ProGuardKotlinAnnotatable,
         annotation: ProGuardKotlinAnnotation,
         argument: ProGuardAnnotationArgument,
-        value: ProGuardULongValue
+        value: ProGuardULongValue,
     ) = consumer.accept(argument.name, ULongValue(value.value.toULong()))
 
     override fun visitUShortArgument(
@@ -155,7 +174,7 @@ private class AnnotationArgumentConstructor(private val consumer: BiConsumer<Str
         annotatable: ProGuardKotlinAnnotatable,
         annotation: ProGuardKotlinAnnotation,
         argument: ProGuardAnnotationArgument,
-        value: ProGuardUShortValue
+        value: ProGuardUShortValue,
     ) = consumer.accept(argument.name, UShortValue(value.value.toUShort()))
 
     override fun visitByteArgument(
@@ -163,7 +182,7 @@ private class AnnotationArgumentConstructor(private val consumer: BiConsumer<Str
         annotatable: ProGuardKotlinAnnotatable,
         annotation: ProGuardKotlinAnnotation,
         argument: ProGuardAnnotationArgument,
-        value: ProGuardByteValue
+        value: ProGuardByteValue,
     ) = consumer.accept(argument.name, ByteValue(value.value))
 
     override fun visitCharArgument(
@@ -171,7 +190,7 @@ private class AnnotationArgumentConstructor(private val consumer: BiConsumer<Str
         annotatable: ProGuardKotlinAnnotatable,
         annotation: ProGuardKotlinAnnotation,
         argument: ProGuardAnnotationArgument,
-        value: ProGuardCharValue
+        value: ProGuardCharValue,
     ) = consumer.accept(argument.name, CharValue(value.value))
 
     override fun visitShortArgument(
@@ -179,7 +198,7 @@ private class AnnotationArgumentConstructor(private val consumer: BiConsumer<Str
         annotatable: ProGuardKotlinAnnotatable,
         annotation: ProGuardKotlinAnnotation,
         argument: ProGuardAnnotationArgument,
-        value: ProGuardShortValue
+        value: ProGuardShortValue,
     ) = consumer.accept(argument.name, ShortValue(value.value))
 
     override fun visitIntArgument(
@@ -187,7 +206,7 @@ private class AnnotationArgumentConstructor(private val consumer: BiConsumer<Str
         annotatable: ProGuardKotlinAnnotatable,
         annotation: ProGuardKotlinAnnotation,
         argument: ProGuardAnnotationArgument,
-        value: ProGuardIntValue
+        value: ProGuardIntValue,
     ) = consumer.accept(argument.name, IntValue(value.value))
 
     override fun visitLongArgument(
@@ -195,7 +214,7 @@ private class AnnotationArgumentConstructor(private val consumer: BiConsumer<Str
         annotatable: ProGuardKotlinAnnotatable,
         annotation: ProGuardKotlinAnnotation,
         argument: ProGuardAnnotationArgument,
-        value: ProGuardLongValue
+        value: ProGuardLongValue,
     ) = consumer.accept(argument.name, LongValue(value.value))
 
     override fun visitFloatArgument(
@@ -203,7 +222,7 @@ private class AnnotationArgumentConstructor(private val consumer: BiConsumer<Str
         annotatable: ProGuardKotlinAnnotatable,
         annotation: ProGuardKotlinAnnotation,
         argument: ProGuardAnnotationArgument,
-        value: ProGuardFloatValue
+        value: ProGuardFloatValue,
     ) = consumer.accept(argument.name, FloatValue(value.value))
 
     override fun visitDoubleArgument(
@@ -211,7 +230,7 @@ private class AnnotationArgumentConstructor(private val consumer: BiConsumer<Str
         annotatable: ProGuardKotlinAnnotatable,
         annotation: ProGuardKotlinAnnotation,
         argument: ProGuardAnnotationArgument,
-        value: ProGuardDoubleValue
+        value: ProGuardDoubleValue,
     ) = consumer.accept(argument.name, DoubleValue(value.value))
 
     override fun visitBooleanArgument(
@@ -219,7 +238,7 @@ private class AnnotationArgumentConstructor(private val consumer: BiConsumer<Str
         annotatable: ProGuardKotlinAnnotatable,
         annotation: ProGuardKotlinAnnotation,
         argument: ProGuardAnnotationArgument,
-        value: ProGuardBooleanValue
+        value: ProGuardBooleanValue,
     ) = consumer.accept(argument.name, BooleanValue(value.value))
 
     override fun visitStringArgument(
@@ -227,7 +246,7 @@ private class AnnotationArgumentConstructor(private val consumer: BiConsumer<Str
         annotatable: ProGuardKotlinAnnotatable,
         annotation: ProGuardKotlinAnnotation,
         argument: ProGuardAnnotationArgument,
-        value: ProGuardStringValue
+        value: ProGuardStringValue,
     ) = consumer.accept(argument.name, StringValue(value.value))
 
     override fun visitClassArgument(
@@ -235,27 +254,33 @@ private class AnnotationArgumentConstructor(private val consumer: BiConsumer<Str
         annotatable: ProGuardKotlinAnnotatable,
         annotation: ProGuardKotlinAnnotation,
         argument: ProGuardAnnotationArgument,
-        value: ProGuardClassValue
-    ) = consumer.accept(argument.name, KClassValue(value.className, value.arrayDimensionsCount))
+        value: ProGuardClassValue,
+    ) = run {
+        if (value.arrayDimensionsCount == 0) {
+            consumer.accept(argument.name, KClassValue(toKotlinClassName(value.className)))
+        } else {
+            consumer.accept(argument.name, ArrayKClassValue(toKotlinClassName(value.className), value.arrayDimensionsCount))
+        }
+    }
 
     override fun visitEnumArgument(
         clazz: Clazz,
         annotatable: ProGuardKotlinAnnotatable,
         annotation: ProGuardKotlinAnnotation,
         argument: ProGuardAnnotationArgument,
-        value: ProGuardEnumValue
-    ) = consumer.accept(argument.name, EnumValue(value.className, value.enumEntryName))
+        value: ProGuardEnumValue,
+    ) = consumer.accept(argument.name, EnumValue(toKotlinClassName(value.className), value.enumEntryName))
 
     override fun visitAnnotationArgument(
         clazz: Clazz,
         annotatable: ProGuardKotlinAnnotatable,
         annotation: ProGuardKotlinAnnotation,
         argument: ProGuardAnnotationArgument,
-        value: ProGuardAnnotationValue
+        value: ProGuardAnnotationValue,
     ) = value.annotationAccept(
         clazz,
         annotatable,
-        AnnotationConstructor { consumer.accept(argument.name, AnnotationValue(it)) }
+        AnnotationConstructor { consumer.accept(argument.name, AnnotationValue(it)) },
     )
 
     override fun visitArrayArgument(
@@ -263,7 +288,7 @@ private class AnnotationArgumentConstructor(private val consumer: BiConsumer<Str
         annotatable: ProGuardKotlinAnnotatable,
         annotation: ProGuardKotlinAnnotation,
         argument: ProGuardAnnotationArgument,
-        value: ProGuardArrayValue
+        value: ProGuardArrayValue,
     ) = with(mutableListOf<KmAnnotationArgument>()) {
         // Collect the elements
         value.elementsAccept(
@@ -271,7 +296,7 @@ private class AnnotationArgumentConstructor(private val consumer: BiConsumer<Str
             annotatable,
             annotation,
             argument,
-            AnnotationArgumentConstructor { _, element -> add(element) }
+            AnnotationArgumentConstructor { _, element -> add(element) },
         )
         // Create the ArrayValue with the elements
         consumer.accept(argument.name, ArrayValue(this))

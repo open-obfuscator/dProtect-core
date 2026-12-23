@@ -20,35 +20,56 @@ package proguard.classfile.kotlin.visitor;
 import proguard.classfile.Clazz;
 import proguard.classfile.kotlin.*;
 
-public interface KotlinValueParameterVisitor
-{
-    void visitAnyValueParameter(Clazz                        clazz,
-                                KotlinValueParameterMetadata kotlinValueParameterMetadata);
+public interface KotlinValueParameterVisitor {
+  void visitAnyValueParameter(
+      Clazz clazz, KotlinValueParameterMetadata kotlinValueParameterMetadata);
 
-    default void visitConstructorValParameter(Clazz                        clazz,
-                                              KotlinClassKindMetadata      kotlinClassKindMetadata,
-                                              KotlinConstructorMetadata    kotlinConstructorMetadata,
-                                              KotlinValueParameterMetadata kotlinValueParameterMetadata)
-    {
-        visitAnyValueParameter(clazz, kotlinValueParameterMetadata);
-    }
+  default void visitConstructorValParameter(
+      Clazz clazz,
+      KotlinClassKindMetadata kotlinClassKindMetadata,
+      KotlinConstructorMetadata kotlinConstructorMetadata,
+      KotlinValueParameterMetadata kotlinValueParameterMetadata) {
+    visitAnyValueParameter(clazz, kotlinValueParameterMetadata);
+  }
 
-    default void visitFunctionValParameter(Clazz                        clazz,
-                                           KotlinMetadata               kotlinMetadata,
-                                           KotlinFunctionMetadata       kotlinFunctionMetadata,
-                                           KotlinValueParameterMetadata kotlinValueParameterMetadata)
-    {
-        visitAnyValueParameter(clazz, kotlinValueParameterMetadata);
-    }
+  default void visitFunctionValParameter(
+      Clazz clazz,
+      KotlinMetadata kotlinMetadata,
+      KotlinFunctionMetadata kotlinFunctionMetadata,
+      KotlinValueParameterMetadata kotlinValueParameterMetadata) {
+    visitAnyValueParameter(clazz, kotlinValueParameterMetadata);
+  }
 
-    /**
-     * Visit a value parameter of the property setter, if it has one.
-     */
-    default void visitPropertyValParameter(Clazz                              clazz,
-                                           KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
-                                           KotlinPropertyMetadata             kotlinPropertyMetadata,
-                                           KotlinValueParameterMetadata       kotlinValueParameterMetadata)
-    {
-        visitAnyValueParameter(clazz, kotlinValueParameterMetadata);
-    }
+  /** Visit a value parameter of the property setter, if it has one. */
+  default void visitPropertyValParameter(
+      Clazz clazz,
+      KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
+      KotlinPropertyMetadata kotlinPropertyMetadata,
+      KotlinValueParameterMetadata kotlinValueParameterMetadata) {
+    visitAnyValueParameter(clazz, kotlinValueParameterMetadata);
+  }
+
+  default void visitAnyContextParameter(
+      Clazz clazz,
+      KotlinMetadata kotlinMetadata,
+      KotlinValueParameterMetadata kotlinValueParameterMetadata) {
+    visitAnyValueParameter(clazz, kotlinValueParameterMetadata);
+  }
+
+  default void visitFunctionContextParameter(
+      Clazz clazz,
+      KotlinMetadata kotlinMetadata,
+      KotlinFunctionMetadata kotlinFunctionMetadata,
+      KotlinValueParameterMetadata kotlinValueParameterMetadata) {
+    visitAnyContextParameter(clazz, kotlinMetadata, kotlinValueParameterMetadata);
+  }
+
+  default void visitPropertyContextParameter(
+      Clazz clazz,
+      KotlinDeclarationContainerMetadata kotlinDeclarationContainerMetadata,
+      KotlinPropertyMetadata kotlinPropertyMetadata,
+      KotlinValueParameterMetadata kotlinValueParameterMetadata) {
+    visitAnyContextParameter(
+        clazz, kotlinDeclarationContainerMetadata, kotlinValueParameterMetadata);
+  }
 }

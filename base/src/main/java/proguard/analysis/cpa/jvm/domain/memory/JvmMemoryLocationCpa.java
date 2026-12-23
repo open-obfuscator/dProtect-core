@@ -18,39 +18,45 @@
 
 package proguard.analysis.cpa.jvm.domain.memory;
 
+import java.util.Map;
+import java.util.Set;
+import org.jetbrains.annotations.NotNull;
 import proguard.analysis.cpa.bam.BamCpa;
-import proguard.analysis.cpa.defaults.DelegateAbstractDomain;
-import proguard.analysis.cpa.defaults.LatticeAbstractState;
+import proguard.analysis.cpa.defaults.SetAbstractState;
 import proguard.analysis.cpa.defaults.SimpleCpa;
 import proguard.analysis.cpa.defaults.StopSepOperator;
-import proguard.analysis.cpa.interfaces.AbstractDomain;
-import proguard.analysis.cpa.jvm.cfa.edges.JvmCfaEdge;
-import proguard.analysis.cpa.jvm.cfa.nodes.JvmCfaNode;
-import proguard.classfile.MethodSignature;
+import proguard.analysis.cpa.interfaces.AbortOperator;
+import proguard.analysis.cpa.interfaces.AbstractState;
+import proguard.analysis.cpa.jvm.witness.JvmMemoryLocation;
+import proguard.analysis.datastructure.callgraph.Call;
 
 /**
- * The {@link JvmMemoryLocationCpa} backtraces memory locations. See {@see JvmMemoryLocationTransferRelation} for details.
+ * The {@link JvmMemoryLocationCpa} backtraces memory locations. See {@see
+ * JvmMemoryLocationTransferRelation} for details.
  *
- * @param <AbstractStateT> The type of the values of the traced analysis.
- *
- * @author Dmitry Ivanov
+ * @param <ContentT> The content of the jvm states for the traced analysis. For example, this can be
+ *     a {@link SetAbstractState} of taints for taint analysis or a {@link
+ *     proguard.analysis.cpa.jvm.domain.value.ValueAbstractState} for value analysis.
  */
-public class JvmMemoryLocationCpa<AbstractStateT extends LatticeAbstractState<AbstractStateT>>
-    extends SimpleCpa
-{
+public class JvmMemoryLocationCpa<ContentT extends AbstractState<ContentT>>
+    extends SimpleCpa<JvmMemoryLocationAbstractState<ContentT>> {
 
-    public JvmMemoryLocationCpa(AbstractStateT threshold, BamCpa<JvmCfaNode, JvmCfaEdge, MethodSignature> bamCpa)
-    {
-        this(threshold, bamCpa, new DelegateAbstractDomain<JvmMemoryLocationAbstractState>());
-    }
+  private final AbortOperator abortOperator;
 
-    private JvmMemoryLocationCpa(AbstractStateT threshold,
-                                 BamCpa<JvmCfaNode, JvmCfaEdge, MethodSignature> bamCpa,
-                                 AbstractDomain abstractDomain)
-    {
-        super(abstractDomain,
-              new JvmMemoryLocationTransferRelation<>(threshold, bamCpa),
-              new JvmMemoryLocationMergeJoinOperator(abstractDomain),
-              new StopSepOperator(abstractDomain));
-    }
+  public JvmMemoryLocationCpa(
+      ContentT threshold,
+      BamCpa<ContentT> bamCpa,
+      Map<Call, Set<JvmMemoryLocation>> extraTaintPropagationLocations,
+      AbortOperator abortOperator) {
+    super(
+        new JvmMemoryLocationTransferRelation<>(threshold, bamCpa, extraTaintPropagationLocations),
+        new JvmMemoryLocationMergeJoinOperator<>(),
+        new StopSepOperator<>());
+    this.abortOperator = abortOperator;
+  }
+
+  @Override
+  public @NotNull AbortOperator getAbortOperator() {
+    return abortOperator;
+  }
 }

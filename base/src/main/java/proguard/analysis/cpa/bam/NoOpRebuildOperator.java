@@ -19,21 +19,20 @@
 package proguard.analysis.cpa.bam;
 
 import proguard.analysis.cpa.interfaces.AbstractState;
+import proguard.analysis.cpa.jvm.state.JvmAbstractState;
 
 /**
- * This {@link RebuildOperator} returns the original {@link AbstractState} without performing any rebuilding.
- *
- * @author Carlo Alberto Pozzoli
+ * This {@link RebuildOperator} returns the original {@link AbstractState} without performing any
+ * rebuilding.
  */
-public class NoOpRebuildOperator
-    implements RebuildOperator
-{
+public class NoOpRebuildOperator implements RebuildOperator {
 
-    // Implementations for RebuildOperator
+  // Implementations for RebuildOperator
 
-    @Override
-    public AbstractState rebuild(AbstractState predecessorCallState, AbstractState expandedOutputState)
-    {
-        return expandedOutputState;
-    }
+  @Override
+  public <ContentT extends AbstractState<ContentT>> JvmAbstractState<ContentT> rebuild(
+      JvmAbstractState<ContentT> predecessorCallState,
+      JvmAbstractState<ContentT> expandedOutputState) {
+    return expandedOutputState;
+  }
 }

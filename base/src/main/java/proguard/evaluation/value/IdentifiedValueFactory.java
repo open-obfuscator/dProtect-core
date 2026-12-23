@@ -17,149 +17,156 @@
  */
 package proguard.evaluation.value;
 
+import java.util.concurrent.atomic.AtomicInteger;
+import proguard.analysis.datastructure.CodeLocation;
 import proguard.classfile.*;
+import proguard.evaluation.value.object.AnalyzedObject;
 
 /**
- * This class provides methods to create and reuse Value instances that are
- * identified by unique integer IDs.
- *
- * @author Eric Lafortune
+ * This class provides methods to create and reuse Value instances that are identified by unique
+ * integer IDs.
  */
-public class IdentifiedValueFactory
-extends      ParticularValueFactory
-{
-    protected int integerID;
-    protected int longID;
-    protected int floatID;
-    protected int doubleID;
-    protected int referenceID;
+public class IdentifiedValueFactory extends ParticularValueFactory {
+  private final AtomicInteger integerID = new AtomicInteger(0);
+  private final AtomicInteger longID = new AtomicInteger(0);
+  private final AtomicInteger floatID = new AtomicInteger(0);
+  private final AtomicInteger doubleID = new AtomicInteger(0);
+  private static final AtomicInteger referenceIdProvider = new AtomicInteger(0);
 
+  /** Creates a new IdentifiedValueFactory which does not keep track of particular references. */
+  public IdentifiedValueFactory() {
+    super();
+  }
 
-   // Implementations for BasicValueFactory.
+  /**
+   * Creates a new IdentifiedValueFactory, which uses the given valuefactory for both array and
+   * non-array reference construction.
+   */
+  public IdentifiedValueFactory(ValueFactory referenceValueFactory) {
+    super(referenceValueFactory);
+  }
 
-    public IntegerValue createIntegerValue()
-    {
-        return new IdentifiedIntegerValue(this, integerID++);
-    }
+  /**
+   * Creates a new IdentifiedValueFactory.
+   *
+   * @param arrayReferenceValueFactory the valuefactory to delegate new array references to.
+   * @param referenceValueFactory the valuefactory to delegate new references to.
+   */
+  public IdentifiedValueFactory(
+      ValueFactory arrayReferenceValueFactory, ValueFactory referenceValueFactory) {
+    super(arrayReferenceValueFactory, referenceValueFactory);
+  }
 
+  // Implementations for BasicValueFactory.
 
-    public LongValue createLongValue()
-    {
-        return new IdentifiedLongValue(this, longID++);
-    }
+  public IntegerValue createIntegerValue() {
+    return new IdentifiedIntegerValue(this, integerID.incrementAndGet());
+  }
 
+  public LongValue createLongValue() {
+    return new IdentifiedLongValue(this, longID.incrementAndGet());
+  }
 
-    public FloatValue createFloatValue()
-    {
-        return new IdentifiedFloatValue(this, floatID++);
-    }
+  public FloatValue createFloatValue() {
+    return new IdentifiedFloatValue(this, floatID.incrementAndGet());
+  }
 
+  public DoubleValue createDoubleValue() {
+    return new IdentifiedDoubleValue(this, doubleID.incrementAndGet());
+  }
 
-    public DoubleValue createDoubleValue()
-    {
-        return new IdentifiedDoubleValue(this, doubleID++);
-    }
+  public ReferenceValue createReferenceValue(
+      String type, Clazz referencedClass, boolean mayBeExtension, boolean mayBeNull) {
+    return type == null
+        ? TypedReferenceValueFactory.REFERENCE_VALUE_NULL
+        : new IdentifiedReferenceValue(
+            type, referencedClass, mayBeExtension, mayBeNull, this, generateReferenceId());
+  }
 
+  /**
+   * Deprecated, use {@link IdentifiedValueFactory#createReferenceValue(Clazz, boolean, boolean,
+   * AnalyzedObject)}.
+   */
+  @Override
+  @Deprecated
+  public ReferenceValue createReferenceValue(
+      String type, Clazz referencedClass, boolean mayBeExtension, boolean mayBeNull, Object value) {
+    return this.createReferenceValue(type, referencedClass, mayBeExtension, mayBeNull);
+  }
 
-    public ReferenceValue createReferenceValue(String  type,
-                                               Clazz   referencedClass,
-                                               boolean mayBeExtension,
-                                               boolean mayBeNull)
-    {
-        return type == null ?
-            TypedReferenceValueFactory.REFERENCE_VALUE_NULL :
-            new IdentifiedReferenceValue(type,
-                                         referencedClass,
-                                         mayBeExtension,
-                                         mayBeNull,
-                                         this,
-                                         referenceID++);
-    }
+  /**
+   * Deprecated, use {@link IdentifiedValueFactory#createReferenceValue(String, Clazz, boolean,
+   * boolean, CodeLocation)}
+   */
+  @Override
+  @Deprecated
+  public ReferenceValue createReferenceValue(
+      String type,
+      Clazz referencedClass,
+      boolean mayBeExtension,
+      boolean mayBeNull,
+      Clazz creationClass,
+      Method creationMethod,
+      int creationOffset) {
+    return this.createReferenceValue(type, referencedClass, mayBeExtension, mayBeNull);
+  }
 
+  /**
+   * Deprecated, use {@link IdentifiedValueFactory#createReferenceValue(Clazz, boolean, boolean,
+   * CodeLocation, AnalyzedObject)}
+   */
+  @Override
+  @Deprecated
+  public ReferenceValue createReferenceValue(
+      String type,
+      Clazz referencedClass,
+      boolean mayBeExtension,
+      boolean mayBeNull,
+      Clazz creationClass,
+      Method creationMethod,
+      int creationOffset,
+      Object value) {
+    return this.createReferenceValue(type, referencedClass, mayBeExtension, mayBeNull);
+  }
 
+  @Override
+  public ReferenceValue createReferenceValueForId(
+      String type, Clazz referencedClass, boolean mayBeExtension, boolean mayBeNull, Object id) {
+    return type == null
+        ? TypedReferenceValueFactory.REFERENCE_VALUE_NULL
+        : new IdentifiedReferenceValue(type, referencedClass, mayBeExtension, mayBeNull, this, id);
+  }
 
-    @Override
-    public ReferenceValue createReferenceValue(String  type,
-                                               Clazz   referencedClass,
-                                               boolean mayBeExtension,
-                                               boolean mayBeNull,
-                                               Object  value)
-    {
-        return this.createReferenceValue(type, referencedClass, mayBeExtension, mayBeNull);
-    }
+  /**
+   * Deprecated, use {@link IdentifiedValueFactory#createReferenceValueForId(Clazz, boolean,
+   * boolean, Object, AnalyzedObject)}.
+   */
+  @Override
+  @Deprecated
+  public ReferenceValue createReferenceValueForId(
+      String type,
+      Clazz referencedClass,
+      boolean mayBeExtension,
+      boolean mayBeNull,
+      Object id,
+      Object value) {
+    return this.createReferenceValueForId(type, referencedClass, mayBeExtension, mayBeNull, id);
+  }
 
-    @Override
-    public ReferenceValue createReferenceValue(String  type,
-                                               Clazz   referencedClass,
-                                               boolean mayBeExtension,
-                                               boolean mayBeNull,
-                                               Clazz   creationClass,
-                                               Method  creationMethod,
-                                               int     creationOffset)
-    {
-        return this.createReferenceValue(type, referencedClass, mayBeExtension, mayBeNull);
-    }
+  public ReferenceValue createArrayReferenceValue(
+      String type, Clazz referencedClass, IntegerValue arrayLength) {
+    return type == null
+        ? TypedReferenceValueFactory.REFERENCE_VALUE_NULL
+        : new IdentifiedArrayReferenceValue(
+            TypeConstants.ARRAY + type,
+            referencedClass,
+            false,
+            arrayLength,
+            this,
+            generateReferenceId());
+  }
 
-    @Override
-    public ReferenceValue createReferenceValue(String  type,
-                                               Clazz   referencedClass,
-                                               boolean mayBeExtension,
-                                               boolean mayBeNull,
-                                               Clazz   creationClass,
-                                               Method  creationMethod,
-                                               int     creationOffset,
-                                               Object  value)
-    {
-        return this.createReferenceValue(type, referencedClass, mayBeExtension, mayBeNull);
-    }
-
-
-    @Override
-    public ReferenceValue createReferenceValueForId(String  type,
-                                                    Clazz   referencedClass,
-                                                    boolean mayBeExtension,
-                                                    boolean mayBeNull,
-                                                    Object  id)
-    {
-        return type == null ?
-            TypedReferenceValueFactory.REFERENCE_VALUE_NULL :
-            new IdentifiedReferenceValue(type,
-                                         referencedClass,
-                                         mayBeExtension,
-                                         mayBeNull,
-                                         this,
-                                         id);
-    }
-
-    @Override
-    public ReferenceValue createReferenceValueForId(String  type,
-                                                    Clazz   referencedClass,
-                                                    boolean mayBeExtension,
-                                                    boolean mayBeNull,
-                                                    Object  id,
-                                                    Object  value)
-    {
-        return type == null ?
-            TypedReferenceValueFactory.REFERENCE_VALUE_NULL :
-                new IdentifiedReferenceValue(type,
-                        referencedClass,
-                        mayBeExtension,
-                        mayBeNull,
-                        this,
-                        id);
-    }
-
-    public ReferenceValue createArrayReferenceValue(String       type,
-                                                    Clazz        referencedClass,
-                                                    IntegerValue arrayLength)
-    {
-        return type == null ?
-            TypedReferenceValueFactory.REFERENCE_VALUE_NULL :
-            new IdentifiedArrayReferenceValue(TypeConstants.ARRAY + type,
-                                              referencedClass,
-                                              false,
-                                              arrayLength,
-                                              this,
-                                              referenceID++);
-    }
+  public static int generateReferenceId() {
+    return referenceIdProvider.incrementAndGet();
+  }
 }

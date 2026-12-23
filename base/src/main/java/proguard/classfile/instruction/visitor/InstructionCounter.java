@@ -17,6 +17,7 @@
  */
 package proguard.classfile.instruction.visitor;
 
+import java.util.concurrent.atomic.AtomicInteger;
 import proguard.classfile.*;
 import proguard.classfile.attribute.CodeAttribute;
 import proguard.classfile.instruction.Instruction;
@@ -27,29 +28,25 @@ import proguard.util.Counter;
  *
  * @author Eric Lafortune
  */
-public class InstructionCounter
-implements   InstructionVisitor,
-             Counter
-{
-    private int count;
+public class InstructionCounter implements InstructionVisitor, Counter {
+  private final AtomicInteger count = new AtomicInteger(0);
 
+  // Implementations for Counter.
 
-    // Implementations for Counter.
+  @Override
+  public int getCount() {
+    return count.get();
+  }
 
-    public synchronized int getCount()
-    {
-        return count;
-    }
+  // Implementations for InstructionVisitor.
 
-
-    // Implementations for InstructionVisitor.
-
-    public synchronized void visitAnyInstruction(Clazz         clazz,
-                                                 Method        method,
-                                                 CodeAttribute codeAttribute,
-                                                 int           offset,
-                                                 Instruction   instruction)
-    {
-        count++;
-    }
+  @Override
+  public void visitAnyInstruction(
+      Clazz clazz,
+      Method method,
+      CodeAttribute codeAttribute,
+      int offset,
+      Instruction instruction) {
+    count.getAndIncrement();
+  }
 }

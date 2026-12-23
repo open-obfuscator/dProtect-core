@@ -42,13 +42,16 @@ class KotlinFunctionFlagsTest : FreeSpec({
                 infix fun infixFun(param: String) = param
                 operator fun plus(param: String) = param
             }
+            
+            annotation class Ann
 
             @Suppress("NOTHING_TO_INLINE")
             inline fun inlineFun() = "foo"
             suspend fun suspendFun() = "foo"
             tailrec fun tailrecFun(): String = tailrecFun()
-            """.trimIndent()
-        )
+            @Ann fun annotationFun() = "foo" 
+            """.trimIndent(),
+        ),
     )
 
     "Given a normal function in a class" - {
@@ -64,7 +67,7 @@ class KotlinFunctionFlagsTest : FreeSpec({
                     ofType(KotlinMetadata::class),
                     withArg {
                         it.flags.isDeclaration shouldBe true
-                    }
+                    },
                 )
             }
         }
@@ -79,7 +82,7 @@ class KotlinFunctionFlagsTest : FreeSpec({
                     ofType(KotlinMetadata::class),
                     withArg {
                         it.flags.isDeclaration shouldBe true
-                    }
+                    },
                 )
             }
         }
@@ -98,7 +101,7 @@ class KotlinFunctionFlagsTest : FreeSpec({
                     ofType(KotlinMetadata::class),
                     withArg {
                         it.flags.isInline shouldBe true
-                    }
+                    },
                 )
             }
         }
@@ -113,7 +116,7 @@ class KotlinFunctionFlagsTest : FreeSpec({
                     ofType(KotlinMetadata::class),
                     withArg {
                         it.flags.isInline shouldBe true
-                    }
+                    },
                 )
             }
         }
@@ -132,7 +135,7 @@ class KotlinFunctionFlagsTest : FreeSpec({
                     ofType(KotlinMetadata::class),
                     withArg {
                         it.flags.isInfix shouldBe true
-                    }
+                    },
                 )
             }
         }
@@ -147,7 +150,7 @@ class KotlinFunctionFlagsTest : FreeSpec({
                     ofType(KotlinMetadata::class),
                     withArg {
                         it.flags.isInfix shouldBe true
-                    }
+                    },
                 )
             }
         }
@@ -166,7 +169,7 @@ class KotlinFunctionFlagsTest : FreeSpec({
                     ofType(KotlinMetadata::class),
                     withArg {
                         it.flags.isOperator shouldBe true
-                    }
+                    },
                 )
             }
         }
@@ -181,7 +184,7 @@ class KotlinFunctionFlagsTest : FreeSpec({
                     ofType(KotlinMetadata::class),
                     withArg {
                         it.flags.isOperator shouldBe true
-                    }
+                    },
                 )
             }
         }
@@ -200,7 +203,7 @@ class KotlinFunctionFlagsTest : FreeSpec({
                     ofType(KotlinMetadata::class),
                     withArg {
                         it.flags.isSuspend shouldBe true
-                    }
+                    },
                 )
             }
         }
@@ -215,7 +218,7 @@ class KotlinFunctionFlagsTest : FreeSpec({
                     ofType(KotlinMetadata::class),
                     withArg {
                         it.flags.isSuspend shouldBe true
-                    }
+                    },
                 )
             }
         }
@@ -234,7 +237,7 @@ class KotlinFunctionFlagsTest : FreeSpec({
                     ofType(KotlinMetadata::class),
                     withArg {
                         it.flags.isTailrec shouldBe true
-                    }
+                    },
                 )
             }
         }
@@ -249,7 +252,41 @@ class KotlinFunctionFlagsTest : FreeSpec({
                     ofType(KotlinMetadata::class),
                     withArg {
                         it.flags.isTailrec shouldBe true
-                    }
+                    },
+                )
+            }
+        }
+    }
+
+    "Given an annotated function" - {
+        val clazz = programClassPool.getClass("TestKt")
+
+        "Then the hasAnnotationsInBytecode flag should be set when initialized" {
+            val funcVisitor = spyk<KotlinFunctionVisitor>()
+            clazz.accept(ReferencedKotlinMetadataVisitor(createVisitor(funcVisitor, "annotationFun")))
+
+            verify(exactly = 1) {
+                funcVisitor.visitAnyFunction(
+                    clazz,
+                    ofType(KotlinMetadata::class),
+                    withArg {
+                        it.flags.hasAnnotationsInBytecode shouldBe true
+                    },
+                )
+            }
+        }
+
+        "Then the hasAnnotationsInBytecode flag should be set when written and re-initialized" {
+            val funcVisitor = spyk<KotlinFunctionVisitor>()
+            clazz.accept(ReWritingMetadataVisitor(createVisitor(funcVisitor, "annotationFun")))
+
+            verify(exactly = 1) {
+                funcVisitor.visitAnyFunction(
+                    clazz,
+                    ofType(KotlinMetadata::class),
+                    withArg {
+                        it.flags.hasAnnotationsInBytecode shouldBe true
+                    },
                 )
             }
         }
@@ -264,6 +301,6 @@ class KotlinFunctionFlagsTest : FreeSpec({
 private fun createVisitor(funcVisitor: KotlinFunctionVisitor, name: String) = AllFunctionVisitor(
     KotlinFunctionFilter(
         Predicate { it.name == name },
-        funcVisitor
-    )
+        funcVisitor,
+    ),
 )

@@ -1,7 +1,7 @@
 /*
  * ProGuardCORE -- library to process Java bytecode.
  *
- * Copyright (c) 2002-2021 Guardsquare NV
+ * Copyright (c) 2002-2023 Guardsquare NV
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,71 +18,65 @@
 
 package proguard.resources.kotlinmodule.io;
 
-import kotlinx.metadata.jvm.*;
-import proguard.resources.kotlinmodule.KotlinModule;
-import proguard.classfile.util.ClassUtil;
-import proguard.resources.file.visitor.*;
-
-import java.io.*;
+import java.io.IOException;
+import java.io.OutputStream;
 import java.util.function.BiConsumer;
-
-import static kotlinx.metadata.jvm.KotlinClassHeader.COMPATIBLE_METADATA_VERSION;
+import kotlin.metadata.jvm.JvmMetadataVersion;
+import kotlin.metadata.jvm.KmModule;
+import kotlin.metadata.jvm.KmPackageParts;
+import kotlin.metadata.jvm.KotlinModuleMetadata;
+import proguard.classfile.util.ClassUtil;
+import proguard.resources.file.visitor.ResourceFileVisitor;
+import proguard.resources.kotlinmodule.KotlinModule;
 
 /**
  * @author James Hamilton
  */
-public class KotlinModuleWriter
-implements   ResourceFileVisitor
-{
-    private final OutputStream                     outputStream;
-    private final BiConsumer<KotlinModule, String> errorHandler;
+public class KotlinModuleWriter implements ResourceFileVisitor {
+  private final OutputStream outputStream;
+  private final BiConsumer<KotlinModule, String> errorHandler;
 
-    public KotlinModuleWriter(OutputStream outputStream)
-    {
-        this(null, outputStream);
+  public KotlinModuleWriter(OutputStream outputStream) {
+    this(null, outputStream);
+  }
+
+  public KotlinModuleWriter(
+      BiConsumer<KotlinModule, String> errorHandler, OutputStream outputStream) {
+    this.errorHandler = errorHandler;
+    this.outputStream = outputStream;
+  }
+
+  @Override
+  public void visitKotlinModule(KotlinModule kotlinModule) {
+    try {
+      KmModule kmModule = new KmModule();
+
+      kotlinModule.modulePackagesAccept(
+          (module, modulePackage) ->
+              kmModule
+                  .getPackageParts()
+                  .put(
+                      ClassUtil.externalClassName(modulePackage.fqName),
+                      new KmPackageParts(
+                          modulePackage.fileFacadeNames, modulePackage.multiFileClassParts)));
+
+      // TODO: Support module optional annotations in our model.
+      // kmModule.getOptionalAnnotationClasses();
+
+      byte[] transformedBytes =
+          new KotlinModuleMetadata(
+                  kmModule,
+                  kotlinModule.version.canBeWritten()
+                      ? new JvmMetadataVersion(kotlinModule.version.toArray())
+                      : JvmMetadataVersion.LATEST_STABLE_SUPPORTED)
+              .write();
+      outputStream.write(transformedBytes);
+    } catch (IOException e) {
+      if (this.errorHandler != null) {
+        this.errorHandler.accept(kotlinModule, e.getMessage());
+      } else {
+        throw new RuntimeException("Error while writing module file", e);
+      }
     }
-
-    public KotlinModuleWriter(BiConsumer<KotlinModule, String> errorHandler, OutputStream outputStream)
-    {
-        this.errorHandler = errorHandler;
-        this.outputStream = outputStream;
-    }
-
-    @Override
-    public void visitKotlinModule(KotlinModule kotlinModule)
-    {
-        try
-        {
-            KotlinModuleMetadata.Writer writer   = new KotlinModuleMetadata.Writer();
-            KmModule                    kmModule = new KmModule();
-
-            kotlinModule.modulePackagesAccept(
-                (module, modulePackage) ->
-                    kmModule.visitPackageParts(
-                        ClassUtil.externalClassName(modulePackage.fqName),
-                        modulePackage.fileFacadeNames,
-                        modulePackage.multiFileClassParts
-                    )
-            );
-
-            kmModule.visitEnd();
-
-            kmModule.accept(writer);
-
-            byte[] transformedBytes = writer.write(
-                kotlinModule.version.canBeWritten() ? kotlinModule.version.toArray() : COMPATIBLE_METADATA_VERSION).getBytes();
-            outputStream.write(transformedBytes);
-        }
-        catch (IOException e)
-        {
-            if (this.errorHandler != null)
-            {
-                this.errorHandler.accept(kotlinModule, e.getMessage());
-            }
-            else
-            {
-                throw new RuntimeException("Error while writing module file", e);
-            }
-        }
-    }
+  }
 }

@@ -7,6 +7,7 @@
 
 package proguard.classfile.visitor;
 
+import java.util.concurrent.atomic.AtomicInteger;
 import proguard.classfile.Clazz;
 import proguard.classfile.Member;
 import proguard.classfile.ProgramClass;
@@ -18,30 +19,23 @@ import proguard.util.Counter;
  *
  * @author Ruben Pieters
  */
-public class MethodCounter
-implements   MemberVisitor,
-             Counter
-{
-    private int count;
+public class MethodCounter implements MemberVisitor, Counter {
+  private final AtomicInteger count = new AtomicInteger(0);
 
+  // Implementations for Counter.
 
-    // Implementations for Counter.
+  @Override
+  public int getCount() {
+    return count.get();
+  }
 
-    @Override
-    public int getCount()
-    {
-        return count;
-    }
+  // Implementations for MemberVisitor.
 
+  @Override
+  public void visitAnyMember(Clazz clazz, Member member) {}
 
-    // Implementations for MemberVisitor.
-
-    @Override
-    public void visitAnyMember(Clazz clazz, Member member) {}
-
-    @Override
-    public void visitProgramMethod(ProgramClass programClass, ProgramMethod programMethod)
-    {
-        count++;
-    }
+  @Override
+  public void visitProgramMethod(ProgramClass programClass, ProgramMethod programMethod) {
+    count.getAndIncrement();
+  }
 }

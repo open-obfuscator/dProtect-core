@@ -43,8 +43,9 @@ class AllTypeParameterVisitorTest : FreeSpec({
                     val <PropertyTP> List<PropertyTP>.property: Unit
                         get() = Unit
                 }
-            """.trimIndent()
-        )
+            """.trimIndent(),
+        ),
+        kotlincArguments = listOf("-Xnested-type-aliases"),
     )
 
     "Given a file facade containing entities with type parameters" - {

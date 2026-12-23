@@ -1,22 +1,9 @@
 plugins {
-    id 'java'
-    id 'application'
-}
-
-repositories {
-    mavenCentral()
+	id 'java'
+	id 'application'
 }
 
 dependencies {
-    implementation project(':dprotect-core')
-    implementation project(':proguard-core-android')
-}
-
-java {
-    toolchain {
-        languageVersion.set(JavaLanguageVersion.of(8))
-    }
-
-    withSourcesJar()
-    withJavadocJar()
+	implementation project(':proguard-core')
+	implementation project(':proguard-core-android')
 }

@@ -7,10 +7,13 @@
 
 package proguard
 
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FreeSpec
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import proguard.evaluation.BasicInvocationUnit
 import proguard.evaluation.PartialEvaluator
+import proguard.evaluation.exception.IncompleteClassHierarchyException
 import proguard.evaluation.value.MultiTypedReferenceValue
 import proguard.evaluation.value.MultiTypedReferenceValueFactory
 import proguard.evaluation.value.ParticularIntegerValue
@@ -30,101 +33,110 @@ class MultiTypeTest : FreeSpec({
     val codeSuper = JavaSource(
         "Super.java",
         """
-        public class Super {
-            public void call() {}
-        }
-        """
+    public class Super {
+        public void call() {}
+    }
+    """,
     )
     val codeRemovedSuper = JavaSource(
         "RemovedSuper.java",
         """
-        public class RemovedSuper {
-            public void call() {}
-        }
-        """
+    public class RemovedSuper {
+        public void call() {}
+    }
+    """,
     )
     val codeA = JavaSource(
         "A.java",
         """
-        public class A extends Super {
-            @Override
-            public void call() {}
-        }
-        """
+    public class A extends Super {
+        @Override
+        public void call() {}
+    }
+    """,
     )
     val codeB = JavaSource(
         "B.java",
         """
-        public class B extends Super {
-            @Override
-            public void call() {}
-        }
-        """
+    public class B extends Super {
+        @Override
+        public void call() {}
+    }
+    """,
     )
     val codeC = JavaSource(
         "C.java",
         """
-        public class C extends RemovedSuper {
-            @Override
-            public void call() {}
-        }
-        """
+    public class C extends RemovedSuper {
+        @Override
+        public void call() {}
+    }
+    """,
     )
     val codeTarget = JavaSource(
         "Target.java",
         """
-        public class Target {
-            public void ternary(boolean flag) {
-                Super s = flag ? new A() : new B();
-                // s is A or B
-            }
-
-            public void noSuperClass(boolean flag) {
-                Object o = flag ? new A() : new C();
-                // Common superclass is Object, as superclass of C is removed from the class pool
-            }
-
-            public void ifElse(boolean flag) {
-                Super s;
-                if (flag) {
-                    s = new A();
-                } else {
-                    s = new B();
-                }
-                // s is A or B
-            }
-
-            public void switchStmt(String flag) {
-                Super s;
-                switch(flag) {
-                    case "Super":
-                        s = new Super();
-                        break;
-                    case "A":
-                        s = new A();
-                        break;
-                    case "B":
-                        s = new B();
-                        break;
-                    default:
-                        s = null;
-                }
-                // s is Super, A, B or null
-            }
-
-            public void exact() {
-                Super s = new Super();
-                // s is always Super
-            }
-
-            public void array() {
-                A[] array = new A[10];
-                A a = array[3];
-            }
+    public class Target {
+        public void ternary(boolean flag) {
+            Super s = flag ? new A() : new B();
+            // s is A or B
         }
-        """
+
+        public void noSuperClass(boolean flag) {
+            Object o = flag ? new A() : new C();
+            // Common superclass is Object, as superclass of C is removed from the class pool
+        }
+
+        public void ifElse(boolean flag) {
+            Super s;
+            if (flag) {
+                s = new A();
+            } else {
+                s = new B();
+            }
+            // s is A or B
+        }
+
+        public void switchStmt(String flag) {
+            Super s;
+            switch(flag) {
+                case "Super":
+                    s = new Super();
+                    break;
+                case "A":
+                    s = new A();
+                    break;
+                case "B":
+                    s = new B();
+                    break;
+                default:
+                    s = null;
+            }
+            // s is Super, A, B or null
+        }
+
+        public void exact() {
+            Super s = new Super();
+            // s is always Super
+        }
+
+        public void array() {
+            A[] array = new A[10];
+            A a = array[3];
+        }
+    }
+    """,
     )
-    val (classPool, _) = ClassPoolBuilder.fromSource(codeSuper, codeRemovedSuper, codeA, codeB, codeC, codeTarget, javacArguments = listOf("-g", "-source", "1.8", "-target", "1.8"), initialize = false)
+    val (classPool, _) = ClassPoolBuilder.fromSource(
+        codeSuper,
+        codeRemovedSuper,
+        codeA,
+        codeB,
+        codeC,
+        codeTarget,
+        javacArguments = listOf("-g", "-source", "1.8", "-target", "1.8"),
+        initialize = false,
+    )
     classPool.removeClass("RemovedSuper")
     ClassPoolBuilder.initialize(classPool, false)
 
@@ -135,7 +147,7 @@ class MultiTypeTest : FreeSpec({
                 "exact",
                 "()V",
                 classPool,
-                partialEvaluator
+                partialEvaluator,
             )
             val (methodEnd, _) = instructions.last()
 
@@ -150,7 +162,7 @@ class MultiTypeTest : FreeSpec({
                 "ternary",
                 "(Z)V",
                 classPool,
-                partialEvaluator
+                partialEvaluator,
             )
             val (methodEnd, _) = instructions.last()
 
@@ -159,6 +171,24 @@ class MultiTypeTest : FreeSpec({
             s.generalizedType.type shouldBe "LSuper;"
             s.isNull shouldBe Value.NEVER
             s.potentialTypes.map { it.type }.toSet() shouldBe setOf("LA;", "LB;")
+        }
+        "No super class with exception" {
+            // Don't allow incomplete Class Hierarchies
+            val allowIncompleteClassHierarchy = TypedReferenceValue::class.java.getDeclaredField("ALLOW_INCOMPLETE_CLASS_HIERARCHY")
+            allowIncompleteClassHierarchy.isAccessible = true
+            allowIncompleteClassHierarchy.setBoolean(TypedReferenceValue(null, null, true, true), false)
+
+            val exception = shouldThrow<IncompleteClassHierarchyException> {
+                PartialEvaluatorUtil.evaluate(
+                    "Target",
+                    "noSuperClass",
+                    "(Z)V",
+                    classPool,
+                    partialEvaluator,
+                )
+            }
+
+            exception.message shouldContain "1 unknown classes: RemovedSuper"
         }
         "No super class" {
             // Allow incomplete Class Hierarchies
@@ -171,7 +201,7 @@ class MultiTypeTest : FreeSpec({
                 "noSuperClass",
                 "(Z)V",
                 classPool,
-                partialEvaluator
+                partialEvaluator,
             )
             val (methodEnd, _) = instructions.last()
             val s = partialEvaluator.getVariablesBefore(methodEnd)
@@ -187,7 +217,7 @@ class MultiTypeTest : FreeSpec({
                 "ifElse",
                 "(Z)V",
                 classPool,
-                partialEvaluator
+                partialEvaluator,
             )
             val (methodEnd, _) = instructions.last()
 
@@ -203,7 +233,7 @@ class MultiTypeTest : FreeSpec({
                 "switchStmt",
                 "(Ljava/lang/String;)V",
                 classPool,
-                partialEvaluator
+                partialEvaluator,
             )
             val (methodEnd, _) = instructions.last()
 
@@ -211,7 +241,7 @@ class MultiTypeTest : FreeSpec({
                 .getValue(variableTable["s"]!!) as MultiTypedReferenceValue
             s.generalizedType.type shouldBe "LSuper;"
             s.isNull shouldBe Value.MAYBE
-            s.potentialTypes.map { it.type }.toSet() shouldBe setOf("LA;", "LB;", "LSuper;", null)
+            s.potentialTypes.map { it.type }.toSet() shouldBe setOf("LA;", "LB;", "LSuper;")
         }
         "Array handling" {
             val (instructions, variableTable) = PartialEvaluatorUtil.evaluate(
@@ -219,7 +249,7 @@ class MultiTypeTest : FreeSpec({
                 "array",
                 "()V",
                 classPool,
-                partialEvaluator
+                partialEvaluator,
             )
             val (methodEnd, _) = instructions.last()
 
@@ -245,7 +275,7 @@ class MultiTypeTest : FreeSpec({
             "LSuper;",
             classPool.getClass("Super"),
             false,
-            false
+            false,
         )
         val multiSuper = MultiTypedReferenceValue(superClass, false)
 
@@ -253,7 +283,7 @@ class MultiTypeTest : FreeSpec({
             "LA;",
             classPool.getClass("A"),
             false,
-            false
+            false,
         )
         val multiA = MultiTypedReferenceValue(a, false)
 
@@ -261,7 +291,7 @@ class MultiTypeTest : FreeSpec({
             "LB;",
             classPool.getClass("B"),
             false,
-            false
+            false,
         )
         val multiB = MultiTypedReferenceValue(b, false)
 
@@ -269,42 +299,48 @@ class MultiTypeTest : FreeSpec({
             "[LA;",
             classPool.getClass("A"),
             false,
-            false
+            false,
         )
         val multiArrayA = MultiTypedReferenceValue(arrayA, false)
+
+        val superMaybeExtension = TypedReferenceValue(superClass.type, superClass.referencedClass, true, false)
 
         "Generalize" - {
             "(A, B) -> Super" {
                 val generalized = multiA.generalize(multiB) as MultiTypedReferenceValue
-                generalized.generalizedType shouldBe superClass
+                generalized.generalizedType shouldBe superMaybeExtension
                 generalized.potentialTypes shouldBe setOf(a, b)
                 generalized.mayBeUnknown shouldBe false
             }
             "(X, Super) -> Super" {
                 var generalized = multiA.generalize(multiSuper) as MultiTypedReferenceValue
-                generalized.generalizedType shouldBe superClass
+                generalized.generalizedType shouldBe superMaybeExtension
                 generalized.potentialTypes shouldBe setOf(a, superClass)
                 generalized.mayBeUnknown shouldBe false
 
                 generalized = multiB.generalize(multiSuper) as MultiTypedReferenceValue
-                generalized.generalizedType shouldBe superClass
+                generalized.generalizedType shouldBe superMaybeExtension
                 generalized.potentialTypes shouldBe setOf(b, superClass)
                 generalized.mayBeUnknown shouldBe false
             }
             "(X, null) -> X" {
+                val aMaybeNull = TypedReferenceValue(a.type, a.referencedClass, a.mayBeExtension(), true)
+                val bMaybeNull = TypedReferenceValue(b.type, b.referencedClass, b.mayBeExtension(), true)
+                val superMaybeNull = TypedReferenceValue(superClass.type, superClass.referencedClass, superClass.mayBeExtension(), true)
+
                 var generalized = multiA.generalize(multiNull) as MultiTypedReferenceValue
-                generalized.generalizedType shouldBe a
-                generalized.potentialTypes shouldBe setOf(a, nul)
+                generalized.generalizedType shouldBe aMaybeNull
+                generalized.potentialTypes shouldBe setOf(aMaybeNull)
                 generalized.mayBeUnknown shouldBe false
 
                 generalized = multiB.generalize(multiNull) as MultiTypedReferenceValue
-                generalized.generalizedType shouldBe b
-                generalized.potentialTypes shouldBe setOf(b, nul)
+                generalized.generalizedType shouldBe bMaybeNull
+                generalized.potentialTypes shouldBe setOf(bMaybeNull)
                 generalized.mayBeUnknown shouldBe false
 
                 generalized = multiSuper.generalize(multiNull) as MultiTypedReferenceValue
-                generalized.generalizedType shouldBe superClass
-                generalized.potentialTypes shouldBe setOf(superClass, nul)
+                generalized.generalizedType shouldBe superMaybeNull
+                generalized.potentialTypes shouldBe setOf(superMaybeNull)
                 generalized.mayBeUnknown shouldBe false
             }
             "Identity" {
@@ -380,7 +416,7 @@ class MultiTypeTest : FreeSpec({
             "Handle array dereference" {
                 val dereferenced = multiArrayA.referenceArrayLoad(
                     ParticularIntegerValue(42),
-                    valueFactory
+                    valueFactory,
                 ) as MultiTypedReferenceValue
 
                 dereferenced.type shouldBe "LA;"
@@ -389,11 +425,28 @@ class MultiTypeTest : FreeSpec({
                 val referenced = valueFactory.createArrayReferenceValue(
                     "LA;",
                     classPool.getClass("A"),
-                    ParticularIntegerValue(42)
+                    ParticularIntegerValue(42),
                 ) as MultiTypedReferenceValue
 
                 referenced.type shouldBe "[LA;"
                 referenced.referencedClass shouldBe classPool.getClass("A")
+            }
+            "Commutative" {
+                val a = MultiTypedReferenceValue(
+                    mutableSetOf(
+                        TypedReferenceValue("A", null, true, false),
+                    ),
+                    false,
+                )
+
+                val b = MultiTypedReferenceValue(
+                    mutableSetOf(
+                        TypedReferenceValue("A", null, false, true),
+                    ),
+                    false,
+                )
+
+                a.generalize(b) shouldBe b.generalize(a)
             }
         }
         "Null check" {
@@ -412,13 +465,13 @@ class MultiTypeTest : FreeSpec({
                     superClass.type,
                     superClass.referencedClass,
                     valueFactory,
-                    true
+                    true,
                 ) shouldBe multiA
                 multiB.cast(
                     superClass.type,
                     superClass.referencedClass,
                     valueFactory,
-                    true
+                    true,
                 ) shouldBe multiB
             }
             "Downcasting overrides type" {
@@ -426,13 +479,13 @@ class MultiTypeTest : FreeSpec({
                     a.type,
                     a.referencedClass,
                     valueFactory,
-                    true
+                    true,
                 ) shouldBe multiA
                 multiSuper.cast(
                     b.type,
                     b.referencedClass,
                     valueFactory,
-                    true
+                    true,
                 ) shouldBe multiB
             }
         }

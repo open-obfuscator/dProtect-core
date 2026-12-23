@@ -17,47 +17,40 @@
  */
 package proguard.classfile.kotlin.flags;
 
-/**
- * Flags for Kotlin constructors.
- *
- * Valid common flags:
- *   - hasAnnotations
- *   - isInternal
- *   - isPrivate
- *   - isProtected
- *   - isPublic
- *   - isPrivateToThis
- *   - isLocal
- */
-public class KotlinConstructorFlags implements KotlinFlags
-{
+public class KotlinConstructorFlags implements KotlinFlags {
 
-    public final KotlinCommonFlags     common;
-    public final KotlinVisibilityFlags visibility;
+  public final KotlinVisibilityFlags visibility;
 
-    /**
-     * Signifies that the corresponding constructor is the primary constructor.
-     * @deprecated Use {@link #isSecondary} instead.
-     */
-    @Deprecated
-    public boolean isPrimary;
+  /**
+   * Signifies that the corresponding constructor is secondary, i.e. declared not in the class
+   * header, but in the class body.
+   */
+  public boolean isSecondary;
 
-    /**
-     * Signifies that the corresponding constructor is secondary,
-     * i.e. declared not in the class header, but in the class body.
-     */
-    public boolean isSecondary;
+  /**
+   * Signifies that the corresponding constructor has non-stable parameter names, i.e. cannot be
+   * called with named arguments.
+   */
+  public boolean hasNonStableParameterNames;
 
+  // JVM Specific flags
 
-    /**
-     * Signifies that the corresponding constructor has non-stable parameter names,
-     * i.e. cannot be called with named arguments.
-     */
-    public boolean hasNonStableParameterNames;
+  /**
+   * Indicates that the corresponding constructor has at least one annotation in the JVM bytecode.
+   *
+   * <p>Before annotations in metadata are enabled by default in the Kotlin compiler
+   * (https://youtrack.jetbrains.com/issue/KT-75736), annotations are only generated in the JVM
+   * bytecode. The compiler writes and reads this flag to metadata as an optimization, to avoid
+   * parsing class file one additional time when it's not needed.
+   *
+   * <p>Only annotations with [AnnotationRetention.BINARY] and [AnnotationRetention.RUNTIME] are
+   * written to the class files.
+   */
+  public boolean hasAnnotationsInBytecode;
 
-    public KotlinConstructorFlags(KotlinCommonFlags common, KotlinVisibilityFlags visibility)
-    {
-        this.common     = common;
-        this.visibility = visibility;
-    }
+  @Deprecated public boolean hasAnnotations;
+
+  public KotlinConstructorFlags(KotlinVisibilityFlags visibility) {
+    this.visibility = visibility;
+  }
 }

@@ -6,10 +6,11 @@ import proguard.analysis.cpa.defaults.HashMapAbstractState
 import proguard.analysis.cpa.jvm.cfa.nodes.JvmCfaNode
 import proguard.analysis.cpa.jvm.state.JvmFrameAbstractState
 import proguard.analysis.cpa.jvm.state.heap.tree.JvmShallowHeapAbstractState
+import proguard.classfile.ClassPool
 import proguard.classfile.MethodSignature
-import proguard.classfile.MethodSignature.UNKNOWN
 import proguard.evaluation.ExecutingInvocationUnit
 import proguard.evaluation.value.BasicValueFactory
+import proguard.testutils.ClassPoolBuilder.Companion.libraryClassPool
 
 class JvmValueAbstractStateTest : FreeSpec({
     "Given different instance but equivalent states" - {
@@ -17,19 +18,19 @@ class JvmValueAbstractStateTest : FreeSpec({
         val valueFactory = BasicValueFactory()
         val a = JvmValueAbstractState(
             valueFactory,
-            ExecutingInvocationUnit.Builder().build(valueFactory),
+            ExecutingInvocationUnit.Builder(ClassPool(), libraryClassPool).build(valueFactory),
             programLocation,
             JvmFrameAbstractState(),
             JvmShallowHeapAbstractState(HashMapAbstractState(), JvmCfaNode::class.java, ValueAbstractState.UNKNOWN),
-            HashMapAbstractState()
+            HashMapAbstractState(),
         )
         val b = JvmValueAbstractState(
             valueFactory,
-            ExecutingInvocationUnit.Builder().build(valueFactory),
+            ExecutingInvocationUnit.Builder(ClassPool(), libraryClassPool).build(valueFactory),
             programLocation,
             JvmFrameAbstractState(),
             JvmShallowHeapAbstractState(HashMapAbstractState(), JvmCfaNode::class.java, ValueAbstractState.UNKNOWN),
-            HashMapAbstractState()
+            HashMapAbstractState(),
         )
 
         "They should be equal" {

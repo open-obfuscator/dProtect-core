@@ -24,19 +24,19 @@ import proguard.analysis.cpa.interfaces.Precision;
 import proguard.analysis.cpa.interfaces.StopOperator;
 
 /**
- * This {@link StopOperator} returns true if the reached set contains the input {@link AbstractState}.
+ * This {@link StopOperator} returns true if the reached set contains the input {@link
+ * AbstractState}.
  *
- * @author Dmitry Ivanov
+ * @param <StateT> The type of the analyzed states.
  */
-public final class StopContainedOperator
-    implements StopOperator
-{
+public final class StopContainedOperator<StateT extends AbstractState<StateT>>
+    implements StopOperator<StateT> {
 
-    //implementations for StopOperator
+  // implementations for StopOperator
 
-    @Override
-    public boolean stop(AbstractState abstractState, Collection<? extends AbstractState> reachedAbstractStates, Precision precision)
-    {
-        return reachedAbstractStates.contains(abstractState);
-    }
+  @Override
+  public boolean stop(
+      StateT abstractState, Collection<StateT> reachedAbstractStates, Precision precision) {
+    return reachedAbstractStates.contains(abstractState);
+  }
 }

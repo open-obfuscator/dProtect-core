@@ -1,4 +1,367 @@
+## Version 9.4.1
+
+### Improved
+
+- Greatly improved performance for generalization of deeply nested CompositeIntegerValues.
+- Improved performance for `InitializedClassUtil.isInstanceOf`.
+
+### API improvements
+
+- Add `JvmStaticFieldTaintSource` to specify taint sources for static field reads.
+- `TaintSource` is now an interface, so it can be implemented by taint sources other than methods.
+- `JvmTaintSource` has been renamed to `JvmMethodTaintSource`.
+- The fields of `JvmMethodTaintSource` are now private. Use the `getSignature`, `getTaintsThis`, `getTaintsReturn`, `getTaintArgs`, and `getTaintGlobals` methods instead.
+- Add `JrtDataEntry` and `JrtDataEntrySource`.
+
+### Bugfixes
+
+- Fix concurrent dex conversion through one `Dex2Pro` instance corrupting the class pool.
+
+## Version 9.4.0
+
+### Java support 
+
+- Support Java 27.
+
+### Kotlin support
+
+- Add support for inner classes and inner enums used as annotations argument in Kotlin metadata.
+- Add support for processing Kotlin 2.4 metadata.
+
+### API improvements
+
+- Add `KotlinAliasReferenceFixer` to update Kotlin type alias references (`aliasName`) after their declaration container is renamed. Run it after `ClassReferenceFixer`.
+- `MemberRemover` will now throw an exception if you attempt to collect a member from a class for removal while you're still collecting members from another class. You must commit member removal for the current class before collecting members from another class.
+- `InitializerEditor.addStaticInitializerInstructions` returns the created or modified static initializer.
+- `ClassUtil` supports optionally quoting identifiers with spaces when converting names, types or descriptions from internal to external.
+- Avoid changing invokespecial to invokeinterface in `MethodInvocationFixer` when a default super interface method is present.
+- Add new `InterfaceMethodReferenceFixer` that patches `MethodRefConstant`s to `InterfaceMethodRefConstant`s in visited classes when the reference is an interface method.
+- Add `reset` method to `MemberRemover`.
+- Add processing flags helper methods to `Processable`.
+- Add `isLeader` and `isFallThrough` methods to the `BranchTargetFinder`. These methods can be used to determine if an offset is the leader of a basic block or the fallthrough of a conditional branch respectively.
+- Deprecate methods of `CallGraphWalker` using a default depth and width.
+- Improve performance of `CallGraphWalker`. This makes exploring the full width of even huge `CallGraph`s possible, removing the need for a maximum width.
+
+### Improved
+
+- Improve performance of generalization steps in partial evaluation.
+- Improve `CallGraph` to store incoming and outgoing calls in a deterministic order.
+
+### Bugfixes
+
+- Fix reference initialization for type aliases defined in file facades with a custom JvmPackageName.
+- Fix PKCS7OutputStream incorrectly handling escaped quotes certificates.
+- Fix ReferenceTracingInvocationUnit treating the current reference inside constructors as initialized prior to the invocation of the super or object initializer.
+- Fix `NullPointerException` in `ClassReferenceFixer` for Kotlin coroutine suspend lambdas by resolving their `referencedMethod` to `invokeSuspend`.
+- Fix reference initialization for Kotlin enum entries annotations.
+
+## Version 9.3.2 
+
+### Upgrade consideration 
+
+- The proguardCORE test fixtures module now requires Java 11.
+
+### Java support
+
+- Update maximum supported Java class version to 70.65535 (Java 26).
+
+### API improvements 
+
+- Allow referencedClass to be provided in `ClassBuilder.addAndReturnField`.
+- Add name property to `ClassModel`.
+
+## Version 9.3.1
+
+### Kotlin support
+
+- Add support for processing Kotlin 2.3 metadata.
+
+## Version 9.3.0
+
+### API changes
+
+- Deprecate `DominatorCalculator.dominates` method, introduce `DominatorCalculator.maybeDominates` returning an `Optional<Boolean>` instead of `boolean`.
+- Support Kotlin experimental annotation metadata v2.
+
+The following changes will require code updates:
+- `KotlinPropertyAccessorFlags` is removed and inlined into `KotlinProperyAccessorMetadata`. Please use `KotlinPropertyAccessorMetadata` instead.
+- `KotlinPropertyMetadata.getterFlags`,`KotlinPropertyMetadata.referencedGetterMethod`,`KotlinPropertyMetadata.getterSignature` have been removed.
+  Please use `KotlinPropertyMetadata.getterMetadata` instead.
+- `KotlinPropertyMetadata.setterFlags`,`KotlinPropertyMetadata.referencedSetterMethod`,`KotlinPropertyMetadata.setterSignature` have been removed.
+  Please use `KotlinPropertyMetadata.setterMetadata` instead.
+- `KotlinClassKindMetadata.enumEntryNames`, `KotlinClassKindMetadata.referencedEnumEntries` have been removed and moved to `EnumEntryMetadata`.
+  Please use `KotlinClassKindMetadata.enumEntries` instead.
+
+### Bugfixes
+
+- Fix `ClassUtil.externalClassVersion` returning null for preview versions.
+
+## Version 9.2.0
+
+### API changes for line number handling
+
+- Add new StructuredLineNumberInfo class.
+- Deprecate ExtendedLineNumberInfo class.
+- Adapt utilities to generate StructuredLineNumberInfo instead of ExtendedLineNumberInfo.
+
+### Java support
+
+- Update maximum supported Java class version to 69.65535 (Java 25).
+
+### Bugfixes
+
+- Prevent error when building with maven where the dependency "kotlin-stdlib-common" could not be found.
+
+## Version 9.1.11
+
+### Kotlin support
+
+- Add support for processing Kotlin 2.2 metadata.
+
+## Version 9.1.10
+
+### Java support
+
+- Update maximum supported Java class version to 68.65535 (Java 24).
+
+### Bugfixes
+
+- Prevent `StackOverflowError` in ConstantPoolShrinker when visiting a pattern matching switch in java >= 21. 
+
+## Version 9.1.9
+
+### Improved
+
+- Improve performance of `MethodLinker` in situations with large number of linked methods in a chain.
+
+## Version 9.1.8
+
+### Improved
+
+- Improve runtime of `BamTransferRelation`.
+- Add a method signature and descriptor parser in the new package `proguard.classfile.attribute.signature`.
+
+### Kotlin support
+
+- Add support for processing Kotlin 2.1 metadata.
+
+### API changes for the dataflow analysis code
+This is a continuation of the API changes started in release 9.1.7.
+- Remove `JvmValueBamCpaRun` in order to simplify the utility code to run the analysis. `ValueAnalyzer` is the direct replacement, this class has the same behavior as `JvmValueBamCpaRun`, as long as `analyze` is called only once.
+- Remove `JvmTaintMemoryLocationBamCpaRun` in order to simplify the utility code to run the analysis. `TaintAnalyzer` is the direct replacement, this class has the same behavior as `JvmTaintMemoryLocationBamCpaRun`, as long as `analyze` is called only once.
+- Remove the `CpaRun` infrastructure.
+- Remove `MapAbstractStateFactory`, `WrapperTransferRelation`, and other classes that were only used with the tree heap model.
+- Remove `StateNames` and `getStateByName`.
+- Refactor several classes taking generic parameters for `CfaEdge`, `CfaNode`, and `Signature`, to not use the generic parameters anymore. They now default to `JvmCfaEdge`, `JvmCfaNode`, and `MethodSignature`.
+- Refactor CPA reached set, waitlist, operators, and all their dependant classes to be parametrized by the type of abstract states of the dataflow analysis. This allows to make the code safe at compile time and avoid unnecessary casts.
+- Move `AbortOperator` from being a parameter of `CpaAlgorithm#run` to the `ConfigurableProgramAnalysis` interface.
+- Move functionalities of `LatticeAbstractState` to `AbstractState`. Remove `AbstractDomain` since the abstract states can now perform directly the `isLessOrEqual` and `join` operations without the need of delegation.
+
+### Bugfixes
+
+- Fix semi-lattice properties of `MultiTypedReferenceValue`'s `generalize()` method
+- Fix integers potentially being used as reference identifier during interprocedural value analysis. This could result in the analysis not reaching a fixed point.
+- Fix `JvmTaintTransferRelation#propagateExtraTaints` propagating taint incorrectly if the stack contains more than one element.
+
+## Version 9.1.7
+
+### Bugfixes
+
+- Make sure injected initialization methods in interfaces have the correct access flags.
+
+### Improved
+
+- `InstructionSequenceMatcher` now supports matching of primitive array constants.
+- Support propagation of extra specified taints in `JvmTaintTransferRelation`.
+- Introduce `ReflectiveModel` and `ReflectiveModelExecutor` to simplify the creation and analysis of `Model`s.
+
+### API improvements
+
+- Rename `CallVisitor` to `CallHandler` and add extra parameters to handle calls accounting for more data.
+- Add `ClassUtil.isClassInitializer(String)` and `ClassUtil.isInstanceInitializer(String)`.
+- Extend `MemberCollectionFilter` to accept a `Set` of any subtype of `Member`.
+
+### API changes
+
+- Move classes related to `Model` to the `proguard.evaluation.value.object.model` package.
+- `StringSharer` now uses a string pool to share strings, instead of traversing references.
+
+### API changes for the dataflow analysis code
+There are several changes to the dataflow analysis code with the objective of eliminating unnecessary abstraction and 
+make its usage easier. This includes:
+- Remove `MemoryLocation`, use `JvmMemoryLocation` instead.
+- Make `JvmMemoryLocation` independent of the type of value contained in the analysis' state. The type of the value now needs only to be provided when calling `extractValueOrDefault`.
+- Remove all code related to the tree heap model for taint analysis.
+
+## Version 9.1.6
+
+### Java support
+
+- Update maximum supported Java class version to 67.65535 (Java 23).
+
+### API changes
+
+- Make `CallGraph` reconstruction/traversal methods generic in that they now take a `Set<MethodSignature>` to determine when to stop exploration
+- Delete `EntryPoint` class
+
+### Bugfixes
+
+- Fix incorrect traversal direction in `predecessorsContain`.
+
+## Version 9.1.5
+
+### Improved
+
+- `ExecutingInvocationUnit` now supports execution of static methods with no parameters.
+
+### Bugfixes
+
+- Prevent `unknown enum value for KmVersionRequirementVersionKind` exception when processing code compiled with an outdated Kotlin version.
+- Fix `UnknownReferenceValue` return wrong string format in `getType`.
+- Fix `ReflectionExecutor` not updating instance of `StringBuilder`s in fallback result.
+- Fix `DetailedArrayValueFactory#createArrayReferenceValue` expecting an array type instead of the type of the values contained in the array.
+- Fix `ExecutingInvocationUnit` using both `ParticularReferenceValue` and `DetailedArrayReferenceValue` for arrays of reference types. Now `DetailedArrayValueFactory` is used consistently.
+
+### API changes
+
+- `Executor`s do not support `MethodSignature` wildcards anymore. The assumption from `ExecutorLookup` is now that all the signatures supported by the executor are declared explicitly in `getSupportedMethodSignatures`.
+- `StringExecutor`, `ExecutingInvocationUnit`, and `JvmValueBamCpaRun` now need the library class pool as parameter.
+- Calls to `InstructionSequenceBuilder.ldc` now optionally accept a `ConstantVisitor`. The visitor will visit the constant that is referenced by the added instruction.
+- `DetailedArrayValueFactory` now takes a `referenceValueFactory` parameter, which determines if the value factory supports direct creation of reference arrays.
+- `ParticularReferenceValue` can't be used with arrays anymore.
+
+## Version 9.1.4
+
+### Kotlin support
+
+- Update Kotlin dependency to 2.0.0 final release version.
+
+### Improved
+
+- Add support for dynamic dispatch in `ExecutorInvocationUnit`. This makes it possible to execute methods based on statically observed types of objects, not only based on the type of the used variables.
+
+### API changes
+
+- Remove `ExecutorMatcher` and change the `Executor` interface so that it declares supported methods by `MethodSignature` wildcards instead.
+- Add `@Nullable` annotations to `MethodSignature`.
+
+### Bugfixes
+
+- Prevent potential `NullPointerException` when Kotlin property metadata `isVar` flag does not correctly indicate the presence of a setter.
+
+## Version 9.1.3
+
+### Kotlin support
+
+- Add support for processing Kotlin 2.0 metadata.
+- Update to stable version of the Kotlin metadata library.
+
+## Version 9.1.2
+
+### Java support
+
+- Update maximum supported Java class version to 66.65535 (Java 22).
+
+### API changes
+
+- Remove deprecated `ReferenceValueFactory`, `ParticularReferenceValueFactory` should be used instead.
+- Deprecate methods in `ValueFactory` taking an `Object` as parameter. The alternatives using `ParticularObject` should be used instead.
+- `Executor#getMethodResult` now returns a `MethodResult` object instead of just the return value of the analyzed method. The calling instance has been removed from the parameters array since it's already available in another argument.
+
+### Improved
+
+- Add support for selective parameter reconstruction to define which methods should have their calls evaluated.
+- Refactor `ExecutingInvocationUnit` to be customizable using executors. Improve checking whether method instance should be replaced in stack and variables.
+- Support execution of methods that operate on 1D arrays of all primitive and reference types with `ReflectionExecutor`.
+- Use runtime type instead of static type when possible in `ExecutingInvocationUnit`.
+- Introduce `ParticularObject` as the value tracked by `ParticularReferenceValue`. This makes explicit which kind of values can be tracked during the analysis, and introduces the possibility of tracking a model of the values that differ from the actual tracked object.
+- Extend capabilities of `ExecutingInvocationUnit` to allow executors to specify side effects not only on the instance value, but also on parameters.
+- Extend capabilities of `ExecutingInvocationUnit` to allow executors to specify return/instance/argument values that are not particular.
+
+### Bug fixes
+
+- Improve Kotlin MultiFileFacade metadata assertions to detect uninitialized references. 
+- Fix handling of category 2 values in `JvmValueTransferRelation` to work correctly with `ExecutingInvocationUnit`.
+- Fix concurrency problems in CallGraph and ValueFactory ids.
+- Fix a bug in `ReturnClassExtractor` returning the last parameter type instead of null for primitive return values.
+- Fix `ExecutorMethodSignatureMatcher` trying to mutate an immutable map.
+- Fix `TypedReferenceValue.cast()` not handling null values correctly.
+
+## Version 9.1.1
+
+### Bugfixes
+
+- Enable fix previously behind system property: fix `TypedReferenceValue.generalize()` not setting `mayBeExtension` to true when generalizing to common parent type.
+- Avoid printing `PartialEvaluator` messages when an `ExcessiveComplexityException` occurs.
+- Fix incorrect writing of flags for type parameters with name annotations.
+- Fix incorrect writing of flags for reified type parameters.
+- Fix model for types and type parameters, removing the incorrect `HAS_ANNOTATION` common flag.
+
+### Improved
+
+- Enable new `PartialEvaluator` error message format by default.
+- Add the ability to implement a custom renaming strategy for `ClassReferenceFixer`.
+- Add new `MaxStackSizeComputer` to compute the maximum stack size of a code attribute which is more memory efficient than the existing `StackSizeComputer`.
+- Add `IdentifiedArrayReferenceValue.generalize()` to maintain `ID` when applied to two instances with same `ID`.
+- Improve `ExecutingInvocationUnit` support to methods that transform a `String` into an array of a primitive type. 
+- Add support for customizing the way method calls are processed in taint analysis.
+
+## New Code Style
+
+We have changed our code style to follow the Google Java Style Guide. A new auto-formatter is now available to make contributing to 
+ProGuardCORE easier:
+
+```
+./gradlew spotlessApply
+```
+
+More information can be found in the `Code Style` section in `CONTRIBUTING.md`. 
+
+## Version 9.1
+
+### Improved
+
+- Added `PartialEvaluator` JSON output.
+- Improve `PartialEvaluator` error messages when enabled with `PartialEvaluator.Builder.setPrettyPrinting()`.
+- Improve documentation for the `PartialEvaluator` [https://guardsquare.github.io/proguard-core/partialevaluator.html](https://guardsquare.github.io/proguard-core/partialevaluator.html).
+
+### Bug fixes
+
+- Fix `UnsupportedOperationException` when trying to shrink Kotlin metadata from a lambda function.
+- Change behavior of array index out of bounds during partial evaluation, which is now handled as an unknown value instead of throwing an exception in the partial evaluator method.
+- Fix `IllegalArgumentException` when joining values with different computational type during value analysis.
+- Fix `TypedReferenceValue.generalize()` not setting `mayBeExtension` to true when generalizing to common parent type. For now only available experimentally by setting the system property `proguard.pe.newextensiongeneralize`.
+- Fix `MultiTypeReferenceValue` possibly using an imprecise type metadata (i.e., mayBeExtension, mayBeNull) in the generalized type.
+
+### API Changes
+
+- No longer consider Record attributes empty when they have no components in `NonEmptyAttributeFilter`. (#118)
+- Add new `ProguardCoreException` subclasses with more specific meanings.
+
+## Version 9.0.10
+
+### Improved
+
+- `TaintSink` can now be configured with a predicate to filter on which `TaintSource`s trigger it.
+- Improve performance of `DynamicClassReferenceInitializer`.
+- Improve performance of `DynamicClassMemberReferenceInitializer`.
+ 
+
+### API changes
+
+- The constructors in `JvmInvokeTaintSink` are now deprecated, `JvmInvokeTaintSink#Builder` should be used instead.
+- `MultiTypedReferenceValue.generalize()` now removes the `null` type from the set of potential types, and sets `maybeNull` on the other types instead.
+
 ## Version 9.0.9
+
+### Kotlin support
+
+- Add support for processing Kotlin 1.9 metadata.
+- Update `kotlinx` metadata dependency to version 0.6.0.
+
+### Java support
+
+- Update maximum supported Java class version to 65.65535 (Java 21).
 
 ### Improved
 
@@ -13,6 +376,7 @@
 
 - Use program location as hash code for `JvmAbstractState` to allow correct use with hash sets.
 - Fix a bug in `JvmTransferRelation` handling arithmetic instructions returning category 2 values incorrectly.
+- Fix delegation of `proguard.evaluation.value.ParticularValueFactory#createReferenceValueNull()`.
 
 ### API changes
 

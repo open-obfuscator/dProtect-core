@@ -21,40 +21,31 @@ package proguard.analysis.cpa.interfaces;
 import java.util.Collection;
 
 /**
- * The {@link ReachedSet} stores reached {@code State}s discovered by the {@link Algorithm}.
+ * The {@link ReachedSet} stores reached {@code State}s discovered by the {@link
+ * proguard.analysis.cpa.algorithms.CpaAlgorithm}.
  *
- * @author Dmitry Ivanov
+ * @param <StateT> The states contained in the reached set.
  */
-public interface ReachedSet
-{
+public interface ReachedSet<StateT extends AbstractState<StateT>> {
 
-    /**
-     * Adds an abstract state.
-     */
-    boolean add(AbstractState abstractState);
+  /** Adds an abstract state. */
+  boolean add(StateT abstractState);
 
-    /**
-     * Adds multiple abstract states.
-     */
-    boolean addAll(Collection<? extends AbstractState> abstractStates);
+  /** Adds multiple abstract states. */
+  boolean addAll(Collection<? extends StateT> abstractStates);
 
-    /**
-     * Removes an abstract state.
-     */
-    boolean remove(AbstractState abstractState);
+  /** Removes an abstract state. */
+  boolean remove(StateT abstractState);
 
-    /**
-     * Removes multiple abstract states.
-     */
-    boolean removeAll(Collection<?> abstractStates);
+  /** Removes multiple abstract states. */
+  boolean removeAll(Collection<? extends StateT> abstractStates);
 
-    /**
-     * Returns a collection representation of itself.
-     */
-    Collection<? extends AbstractState> asCollection();
+  /** Returns a collection representation of itself. */
+  Collection<StateT> asCollection();
 
-    /**
-     * Returns a collection of abstract states mergeable with the {@code abstractState}.
-     */
-    Collection<? extends AbstractState> getReached(AbstractState abstractState);
+  /** Returns a collection of abstract states mergeable with the {@code abstractState}. */
+  Collection<StateT> getReached(StateT abstractState);
+
+  /** Empties the reached set. */
+  void clear();
 }

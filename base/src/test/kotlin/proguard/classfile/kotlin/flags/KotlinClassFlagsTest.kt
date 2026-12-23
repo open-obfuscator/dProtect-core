@@ -1,6 +1,6 @@
 package proguard.classfile.kotlin.flags
 
-import io.kotest.core.spec.style.FreeSpec
+import io.kotest.core.spec.style.BehaviorSpec
 import io.kotest.core.spec.style.funSpec
 import io.kotest.matchers.shouldBe
 import io.mockk.spyk
@@ -12,7 +12,7 @@ import proguard.testutils.ClassPoolBuilder
 import proguard.testutils.KotlinSource
 import proguard.testutils.ReWritingMetadataVisitor
 
-class KotlinClassFlagsTest : FreeSpec({
+class KotlinClassFlagsTest : BehaviorSpec({
 
     val (classFlagsTestPool, _) = ClassPoolBuilder.fromSource(
         KotlinSource(
@@ -31,8 +31,8 @@ class KotlinClassFlagsTest : FreeSpec({
             annotation class AnnotationClass
             object ObjectClass
             fun interface funInterfaceClass { fun invoke() }
-            """.trimIndent()
-        )
+            """.trimIndent(),
+        ),
     )
 
     include(
@@ -48,13 +48,12 @@ class KotlinClassFlagsTest : FreeSpec({
             it.isData shouldBe false
             it.isExternal shouldBe false
             it.isValue shouldBe false
-            @Suppress("DEPRECATION")
-            it.isInline shouldBe false
             it.isFun shouldBe false
             // JVM specific flags
+            it.hasAnnotationsInBytecode shouldBe false
             it.hasMethodBodiesInInterface shouldBe false
             it.isCompiledInCompatibilityMode shouldBe false
-        }
+        },
     )
 
     include(
@@ -70,13 +69,12 @@ class KotlinClassFlagsTest : FreeSpec({
             it.isData shouldBe false
             it.isExternal shouldBe false
             it.isValue shouldBe true
-            @Suppress("DEPRECATION")
-            it.isInline shouldBe true
             it.isFun shouldBe false
             // JVM specific flags
+            it.hasAnnotationsInBytecode shouldBe true
             it.hasMethodBodiesInInterface shouldBe false
             it.isCompiledInCompatibilityMode shouldBe false
-        }
+        },
     )
 
     include(
@@ -92,13 +90,12 @@ class KotlinClassFlagsTest : FreeSpec({
             it.isData shouldBe false
             it.isExternal shouldBe false
             it.isValue shouldBe true
-            @Suppress("DEPRECATION")
-            it.isInline shouldBe true
             it.isFun shouldBe false
             // JVM specific flags
+            it.hasAnnotationsInBytecode shouldBe false
             it.hasMethodBodiesInInterface shouldBe false
             it.isCompiledInCompatibilityMode shouldBe false
-        }
+        },
     )
 
     include(
@@ -114,13 +111,12 @@ class KotlinClassFlagsTest : FreeSpec({
             it.isData shouldBe false
             it.isExternal shouldBe false
             it.isValue shouldBe false
-            @Suppress("DEPRECATION")
-            it.isInline shouldBe false
             it.isFun shouldBe false
             // JVM specific flags
+            it.hasAnnotationsInBytecode shouldBe false
             it.hasMethodBodiesInInterface shouldBe false
             it.isCompiledInCompatibilityMode shouldBe false
-        }
+        },
     )
 
     include(
@@ -136,13 +132,12 @@ class KotlinClassFlagsTest : FreeSpec({
             it.isData shouldBe false
             it.isExternal shouldBe false
             it.isValue shouldBe false
-            @Suppress("DEPRECATION")
-            it.isInline shouldBe false
             it.isFun shouldBe false
             // JVM specific flags
+            it.hasAnnotationsInBytecode shouldBe false
             it.hasMethodBodiesInInterface shouldBe false
             it.isCompiledInCompatibilityMode shouldBe false
-        }
+        },
     )
 
     include(
@@ -158,13 +153,12 @@ class KotlinClassFlagsTest : FreeSpec({
             it.isData shouldBe true
             it.isExternal shouldBe false
             it.isValue shouldBe false
-            @Suppress("DEPRECATION")
-            it.isInline shouldBe false
             it.isFun shouldBe false
             // JVM specific flags
+            it.hasAnnotationsInBytecode shouldBe false
             it.hasMethodBodiesInInterface shouldBe false
             it.isCompiledInCompatibilityMode shouldBe false
-        }
+        },
     )
 
     include(
@@ -180,13 +174,12 @@ class KotlinClassFlagsTest : FreeSpec({
             it.isData shouldBe false
             it.isExternal shouldBe false
             it.isValue shouldBe false
-            @Suppress("DEPRECATION")
-            it.isInline shouldBe false
             it.isFun shouldBe false
             // JVM specific flags
-            it.hasMethodBodiesInInterface shouldBe false
-            it.isCompiledInCompatibilityMode shouldBe false
-        }
+            it.hasAnnotationsInBytecode shouldBe false
+            it.hasMethodBodiesInInterface shouldBe true
+            it.isCompiledInCompatibilityMode shouldBe true
+        },
     )
 
     include(
@@ -202,13 +195,12 @@ class KotlinClassFlagsTest : FreeSpec({
             it.isData shouldBe false
             it.isExternal shouldBe false
             it.isValue shouldBe false
-            @Suppress("DEPRECATION")
-            it.isInline shouldBe false
             it.isFun shouldBe false
             // JVM specific flags
+            it.hasAnnotationsInBytecode shouldBe false
             it.hasMethodBodiesInInterface shouldBe false
             it.isCompiledInCompatibilityMode shouldBe false
-        }
+        },
     )
 
     // TODO EnumEntry
@@ -226,13 +218,12 @@ class KotlinClassFlagsTest : FreeSpec({
             it.isData shouldBe false
             it.isExternal shouldBe false
             it.isValue shouldBe false
-            @Suppress("DEPRECATION")
-            it.isInline shouldBe false
             it.isFun shouldBe false
             // JVM specific flags
+            it.hasAnnotationsInBytecode shouldBe false
             it.hasMethodBodiesInInterface shouldBe false
             it.isCompiledInCompatibilityMode shouldBe false
-        }
+        },
     )
 
     include(
@@ -248,13 +239,12 @@ class KotlinClassFlagsTest : FreeSpec({
             it.isData shouldBe false
             it.isExternal shouldBe false
             it.isValue shouldBe false
-            @Suppress("DEPRECATION")
-            it.isInline shouldBe false
             it.isFun shouldBe false
             // JVM specific flags
+            it.hasAnnotationsInBytecode shouldBe false
             it.hasMethodBodiesInInterface shouldBe false
             it.isCompiledInCompatibilityMode shouldBe false
-        }
+        },
     )
 
     include(
@@ -270,13 +260,12 @@ class KotlinClassFlagsTest : FreeSpec({
             it.isData shouldBe false
             it.isExternal shouldBe false
             it.isValue shouldBe false
-            @Suppress("DEPRECATION")
-            it.isInline shouldBe false
             it.isFun shouldBe true
             // JVM specific flags
-            it.hasMethodBodiesInInterface shouldBe false
-            it.isCompiledInCompatibilityMode shouldBe false
-        }
+            it.hasAnnotationsInBytecode shouldBe false
+            it.hasMethodBodiesInInterface shouldBe true
+            it.isCompiledInCompatibilityMode shouldBe true
+        },
     )
 
     // TODO isExpect
@@ -292,9 +281,9 @@ class KotlinClassFlagsTest : FreeSpec({
                         print("bar")
                     }
                 }
-            """.trimIndent()
+            """.trimIndent(),
         ),
-        kotlincArguments = listOf("-Xjvm-default=all")
+        kotlincArguments = listOf("-jvm-default=no-compatibility"),
     )
 
     include(
@@ -310,13 +299,12 @@ class KotlinClassFlagsTest : FreeSpec({
             it.isData shouldBe false
             it.isExternal shouldBe false
             it.isValue shouldBe false
-            @Suppress("DEPRECATION")
-            it.isInline shouldBe false
             it.isFun shouldBe false
             // JVM specific flags
+            it.hasAnnotationsInBytecode shouldBe false
             it.hasMethodBodiesInInterface shouldBe true
             it.isCompiledInCompatibilityMode shouldBe false
-        }
+        },
     )
 
     val (allCompatibilityJvmClassFlagTestPool, _) = ClassPoolBuilder.fromSource(
@@ -328,9 +316,9 @@ class KotlinClassFlagsTest : FreeSpec({
                         print("bar")
                     }
                 }
-            """.trimIndent()
+            """.trimIndent(),
         ),
-        kotlincArguments = listOf("-Xjvm-default=all-compatibility")
+        kotlincArguments = listOf("-jvm-default=disable"),
     )
 
     include(
@@ -346,18 +334,16 @@ class KotlinClassFlagsTest : FreeSpec({
             it.isData shouldBe false
             it.isExternal shouldBe false
             it.isValue shouldBe false
-            @Suppress("DEPRECATION")
-            it.isInline shouldBe false
             it.isFun shouldBe false
             // JVM specific flags
-            it.hasMethodBodiesInInterface shouldBe true
-            it.isCompiledInCompatibilityMode shouldBe true
-        }
+            it.hasAnnotationsInBytecode shouldBe false
+            it.hasMethodBodiesInInterface shouldBe false
+            it.isCompiledInCompatibilityMode shouldBe false
+        },
     )
 })
 
 internal fun testClassFlags(clazz: Clazz, flags: (KotlinClassFlags) -> Unit) = funSpec {
-
     test("${clazz.name} flags should be initialized correctly") {
         val kotlinClassVisitor = spyk<KotlinMetadataVisitor>()
         clazz.accept(ReferencedKotlinMetadataVisitor(kotlinClassVisitor))
@@ -365,7 +351,7 @@ internal fun testClassFlags(clazz: Clazz, flags: (KotlinClassFlags) -> Unit) = f
         verify {
             kotlinClassVisitor.visitKotlinClassMetadata(
                 clazz,
-                withArg { flags.invoke(it.flags) }
+                withArg { flags.invoke(it.flags) },
             )
         }
     }
@@ -377,7 +363,7 @@ internal fun testClassFlags(clazz: Clazz, flags: (KotlinClassFlags) -> Unit) = f
         verify {
             kotlinClassVisitor.visitKotlinClassMetadata(
                 clazz,
-                withArg { flags.invoke(it.flags) }
+                withArg { flags.invoke(it.flags) },
             )
         }
     }

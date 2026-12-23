@@ -21,16 +21,16 @@ package proguard.analysis.cpa.interfaces;
 import java.util.Collection;
 
 /**
- * The {@link TransferRelation} computes the successor {@link AbstractState}s for the {@link Algorithm}.
+ * The {@link TransferRelation} computes the successor {@link AbstractState}s for the {@link
+ * proguard.analysis.cpa.algorithms.CpaAlgorithm}.
  *
- * @author Dmitry Ivanov
+ * @param <StateT> The type of states of the analysis, produced by the transfer relation.
  */
+public interface TransferRelation<StateT extends AbstractState<StateT>> {
 
-public interface TransferRelation
-{
-
-    /**
-     * Returns abstract successor states of the {@code abstractState} under the selected {@code precision}.
-     */
-    Collection<? extends AbstractState> getAbstractSuccessors(AbstractState abstractState, Precision precision);
+  /**
+   * Returns abstract successor states of the {@code abstractState} under the selected {@code
+   * precision}.
+   */
+  Collection<StateT> generateAbstractSuccessors(StateT abstractState, Precision precision);
 }

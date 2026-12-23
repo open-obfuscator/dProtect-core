@@ -18,11 +18,11 @@
 
 package proguard.testutils.cpa
 
-import proguard.analysis.cpa.defaults.LatticeAbstractState
+import proguard.analysis.cpa.interfaces.AbstractState
 
 class ExpressionAbstractState(
-    var values: Set<JvmExpression>
-) : LatticeAbstractState<ExpressionAbstractState> {
+    var values: Set<JvmExpression>,
+) : AbstractState<ExpressionAbstractState> {
 
     override fun join(abstractState: ExpressionAbstractState?): ExpressionAbstractState {
         if (abstractState == null) {
@@ -31,12 +31,13 @@ class ExpressionAbstractState(
         val result = HashSet<JvmExpression>()
         result.addAll(values)
         result.addAll(abstractState.values)
-        return if (values.containsAll(result))
+        return if (values.containsAll(result)) {
             this
-        else if (abstractState.values.containsAll(result))
+        } else if (abstractState.values.containsAll(result)) {
             abstractState
-        else
+        } else {
             ExpressionAbstractState(result)
+        }
     }
 
     override fun isLessOrEqual(abstractState: ExpressionAbstractState?): Boolean {
